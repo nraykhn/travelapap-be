@@ -1,0 +1,16 @@
+# spring.application.name=tour-package-2306275701-be
+spring:
+  application:
+    name: tour-package-be
+
+  mvc:
+    hiddenmethod:
+      filter:
+        enabled: true
+  
+  profiles:
+    active: 'dev'
+
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
