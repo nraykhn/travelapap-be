@@ -2,7 +2,7 @@ package apap.ti._5.tour_package_2306275701_be.model;
 
 import jakarta.persistence.*;
 import lombok.*;
-import java.util.UUID;
+import java.time.LocalDateTime;
 
 @Entity
 @Getter
@@ -14,24 +14,26 @@ import java.util.UUID;
 public class Package {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private UUID id;
+    private String id;
 
     @Column(nullable = false)
-    private String name;
+    private String userId;
 
     @Column(nullable = false)
-    private String period;
+    private String packageName;
 
     @Column(nullable = false)
     private Integer quota;
 
     @Column(nullable = false)
-    private Double price;
+    private Long price;
 
     @Column(nullable = false)
     private String status;
 
     @Column(nullable = false)
-    private String userId;
+    private LocalDateTime startDate;
+
+    @Column(nullable = false)
+    private LocalDateTime endDate;
 }
