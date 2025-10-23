@@ -3,6 +3,7 @@ package apap.ti._5.tour_package_2306275701_be.model;
 import jakarta.persistence.*;
 import lombok.*;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Entity
 @Getter
@@ -36,4 +37,7 @@ public class Package {
 
     @Column(nullable = false)
     private LocalDateTime endDate;
+
+    @OneToMany(mappedBy = "packageEntity", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
+    private List<Plan> plans;
 }
