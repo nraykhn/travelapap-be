@@ -10,7 +10,7 @@ public class HomeServiceImpl implements HomeService {
         return new HomeResponseDTO(
             "Tour Package Management System",
             "Manage your tour packages, activities, and plans efficiently",
-            new String[] { "Activities", "Packages", "Reports" }
+            new String[] { "Activities", "Package", "Reports" }
         );
     }
 }

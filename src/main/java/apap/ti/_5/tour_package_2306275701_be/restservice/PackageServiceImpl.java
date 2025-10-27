@@ -1,6 +1,7 @@
 package apap.ti._5.tour_package_2306275701_be.restservice;
 
 import apap.ti._5.tour_package_2306275701_be.model.Package;
+import apap.ti._5.tour_package_2306275701_be.restdto.request.CreatePackageRequestDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.response.PackageDetailResponseDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.response.PackageResponseDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.response.PlanResponseDTO;
@@ -61,9 +62,55 @@ public class PackageServiceImpl implements PackageService {
                 .quota(pkg.getQuota())
                 .price(pkg.getPrice())
                 .status(pkg.getStatus())
-                .startDate(pkg.getStartDate().toString())
-                .endDate(pkg.getEndDate().toString())
+                .startDate(pkg.getStartDate() != null ? pkg.getStartDate().toString() : null)
+ 	        .endDate(pkg.getEndDate() != null ? pkg.getEndDate().toString() : null)
                 .plans(plans)
+                .build();
+    }
+
+    @Override
+    public PackageResponseDTO createPackage(CreatePackageRequestDTO request) {
+        if (request.getEndDate().isBefore(request.getStartDate())) {
+            throw new IllegalArgumentException("End date cannot be earlier than start date");
+        }
+
+        // List<Package> existing = packageRepository.findByUserId(request.getUserId());
+        // int nextNumber = existing.size() + 1;
+        // String formattedNumber = String.format("%03d", nextNumber);
+        String lastId = packageRepository.findLastIdByUserId(request.getUserId());
+        int nextNumber = 1;
+        
+        if (lastId != null) {
+                String[] parts = lastId.split("-");
+                String lastNumberStr = parts[parts.length - 1];
+                nextNumber = Integer.parseInt(lastNumberStr) + 1;
+        }
+        
+        String formattedNumber = String.format("%03d", nextNumber);
+        String packageId = "PACK-" + request.getUserId() + "-" + formattedNumber;
+
+        Package newPackage = Package.builder()
+                .id(packageId)
+                .packageName(request.getPackageName())
+                .userId(request.getUserId())
+                .quota(request.getQuota())
+                .price(0L)
+                .status("Pending")
+                .startDate(request.getStartDate())
+                .endDate(request.getEndDate())
+                .build();
+
+        packageRepository.save(newPackage);
+
+        return PackageResponseDTO.builder()
+                .id(newPackage.getId())
+                .packageName(newPackage.getPackageName())
+                .userId(newPackage.getUserId())
+                .quota(newPackage.getQuota())
+                .price(newPackage.getPrice())
+                .status(newPackage.getStatus())
+                .startDate(newPackage.getStartDate())
+                .endDate(newPackage.getEndDate())
                 .build();
     }
 }
