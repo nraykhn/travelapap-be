@@ -1,11 +1,11 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: flight-2306165931-service
+  name: tourpackage-2306275701-service
   namespace: default
 spec:
   selector:
-    app: flight-2306165931
+    app: tourpackage-2306275701
   type: ClusterIP
   ports:
     - name: http
