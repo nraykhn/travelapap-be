@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tourpackage-2306275701
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tourpackage-2306275701
+  template:
+    metadata:
+      labels:
+        app: tourpackage-2306275701
+    spec:
+      containers:
+        - name: tourpackage-backend
+          image: nraykhn/tourpackage-2306275701-be:REPLACE_ME_TAG
+          ports:
+            - containerPort: 8080
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: "prod"
+              
+            - name: DATABASE_URL_PROD
+              valueFrom:
+                configMapKeyRef:
+                  name: tourpackage-config       
+                  key: DATABASE_URL_PROD
+
+            - name: PROD_USERNAME
+              valueFrom:
+                configMapKeyRef:
+                  name: tourpackage-config       
+                  key: DATABASE_USERNAME
+
+            - name: PROD_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tourpackage-secret     
+                  key: DATABASE_PASSWORD
+
+
+            - name: CORS_ALLOWED_ORIGINS
+              valueFrom:
+                secretKeyRef:
+                  name: tourpackage-secret        
+                  key: CORS_ALLOWED_ORIGINS
