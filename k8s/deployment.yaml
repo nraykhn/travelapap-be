@@ -46,3 +46,4 @@ spec:
                 secretKeyRef:
                   name: tourpackage-secret        
                   key: CORS_ALLOWED_ORIGINS
+
