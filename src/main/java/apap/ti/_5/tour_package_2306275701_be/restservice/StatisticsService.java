@@ -10,4 +10,6 @@ public interface StatisticsService {
      * Jika month dan year diisi, filter berdasarkan bulan dan tahun.
      */
     List<StatisticsResponseDTO> getStatistics(Integer month, Integer year);
+    List<StatisticsResponseDTO> getMonthlyStatistics(Integer year, Integer month);
+    List<StatisticsResponseDTO> getYearlyStatistics(Integer year);
 }

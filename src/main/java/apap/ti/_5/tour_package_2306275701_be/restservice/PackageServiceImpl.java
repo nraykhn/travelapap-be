@@ -16,6 +16,9 @@ import apap.ti._5.tour_package_2306275701_be.repository.PackageRepository;
 import apap.ti._5.tour_package_2306275701_be.repository.PlanRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.stream.Collectors;
@@ -47,6 +50,7 @@ public class PackageServiceImpl implements PackageService {
         return packageRepository.findAll().stream()
                 // Filter package yang sudah di-soft-delete
                 .filter(pkg -> !"Deleted".equalsIgnoreCase(pkg.getStatus()))
+                .sorted(java.util.Comparator.comparing(Package::getStartDate))
                 // Map ke DTO menggunakan helper yang menghitung harga dinamis
                 .map(this::mapPackageToDynamicResponseDTO)
                 .toList();
@@ -152,15 +156,37 @@ public class PackageServiceImpl implements PackageService {
         }
         
         // Pembuatan ID Kustom
-        String lastId = packageRepository.findLastIdByUserId(request.getUserId());
+        // 1. Ambil tanggal hari ini (tanggal pembuatan)
+        LocalDate now = LocalDate.now();
+        // 2. Format menjadi YYYYMMDD (misal: 20231124)
+        String dateStr = now.format(DateTimeFormatter.ofPattern("yyyyMMdd"));
+        
+        // 3. Buat Prefix: PKG-YYYYMMDD-
+        String prefix = "PKG-" + dateStr + "-";
+
+        // 4. Cari ID terakhir di database yang punya prefix tersebut
+        String lastId = packageRepository.findLastIdByPrefix(prefix);
+        
+        // 5. Tentukan urutan angka (XXX)
         int nextNumber = 1;
         if (lastId != null) {
-            String[] parts = lastId.split("-");
-            String lastNumberStr = parts[parts.length - 1];
-            nextNumber = Integer.parseInt(lastNumberStr) + 1;
+            // lastId contoh: PKG-20231124-005
+            // Ambil 3 digit terakhir
+            String lastNumberStr = lastId.substring(lastId.length() - 3);
+            try {
+                nextNumber = Integer.parseInt(lastNumberStr) + 1;
+            } catch (NumberFormatException e) {
+                // Fallback jika parsing gagal, kembali ke 1
+                nextNumber = 1;
+            }
         }
+
+        // 6. Format angka menjadi 3 digit (001, 002, dst)
         String formattedNumber = String.format("%03d", nextNumber);
-        String packageId = "PACK-" + request.getUserId() + "-" + formattedNumber;
+        
+        // 7. Gabungkan menjadi ID Final
+        String packageId = prefix + formattedNumber; 
+        // Hasil: PKG-20231124-001
 
         Package newPackage = Package.builder()
                 .id(packageId)
@@ -344,7 +370,7 @@ public class PackageServiceImpl implements PackageService {
                 .sum();
         
         // Aksi 3: Update status dan kunci harga
-        pkg.setStatus("Processed");
+        pkg.setStatus("Waiting for Payment");
         pkg.setPrice(totalPackagePrice); // Harga di-set permanen
         packageRepository.save(pkg);
 

@@ -116,8 +116,8 @@ public class DataSeeder {
                 .capacity(50)
                 .price(1500000L)
                 .activityType("Flight")
-                .startDate(LocalDateTime.of(2025, 11, 7, 8, 0))
-                .endDate(LocalDateTime.of(2025, 11, 7, 10, 30))
+                .startDate(LocalDateTime.of(2025, 12, 25, 8, 0))
+                .endDate(LocalDateTime.of(2025, 12, 25, 10, 30))
                 .startLocation(flightStartLoc)
                 .endLocation(flightEndLoc)
                 .build();
@@ -130,8 +130,8 @@ public class DataSeeder {
                 .capacity(50)
                 .price(1200000L)
                 .activityType("Accommodation")
-                .startDate(LocalDateTime.of(2025, 11, 7, 8, 0))
-                .endDate(LocalDateTime.of(2025, 11, 7, 10, 30))
+                .startDate(LocalDateTime.of(2025, 12, 25, 8, 0))
+                .endDate(LocalDateTime.of(2025, 12, 25, 10, 30))
                 .startLocation("Bali")
                 .endLocation("Bali")
                 .build();
@@ -144,8 +144,8 @@ public class DataSeeder {
                 .capacity(50)
                 .price(400000L)
                 .activityType("Vehicle Rental")
-                .startDate(LocalDateTime.of(2025, 11, 7, 8, 0))
-                .endDate(LocalDateTime.of(2025, 11, 7, 10, 30))
+                .startDate(LocalDateTime.of(2025, 12, 25, 8, 0))
+                .endDate(LocalDateTime.of(2025, 12, 25, 10, 30))
                 .startLocation("Bali")
                 .endLocation("Bali")
                 .build();

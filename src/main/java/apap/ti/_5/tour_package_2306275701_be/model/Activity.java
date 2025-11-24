@@ -48,4 +48,8 @@ public class Activity {
 
     @Column(nullable = false)
     private String endLocation; // Lokasi akhir atau tujuan
+
+    @Column(nullable = false)
+    @Builder.Default 
+    private Boolean isDeleted = false;
 }

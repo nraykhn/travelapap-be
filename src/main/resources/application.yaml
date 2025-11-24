@@ -1,8 +1,12 @@
 # spring.application.name=tour-package-2306275701-be
+server:
+  port: 8083
+
 spring:
   application:
     name: tour-package-be
-
+  main:
+    allow-circular-references: true
   mvc:
     hiddenmethod:
       filter:
@@ -14,3 +18,10 @@ spring:
   jpa:
     hibernate:
       ddl-auto: create-drop
+
+tour-package-be:
+  app:
+      jwtSecret: "${JWT_SECRET_KEY}"
+      jwtExpirationMs: 86400000
+  external:
+    vehicle-rental-url: "http://localhost:8080"

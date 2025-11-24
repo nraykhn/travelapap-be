@@ -6,6 +6,7 @@ import apap.ti._5.tour_package_2306275701_be.restservice.StatisticsService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -31,25 +32,34 @@ public class StatisticsRestController {
      * Dapat difilter berdasarkan bulan dan/atau tahun.
      * URL: /api/statistics
      */
-    @GetMapping
+    // Endpoint Lama (Query Params)
+    @GetMapping("/revenue")
     public ResponseEntity<BaseResponseDTO<List<StatisticsResponseDTO>>> getRevenueStatistics(
-            // Parameter 'month', tidak wajib (opsional)
             @RequestParam(name = "month", required = false) Integer month,
-            // Parameter 'year', tidak wajib (opsional)
             @RequestParam(name = "year", required = false) Integer year
     ) {
-        // Memanggil service untuk mengambil data statistik berdasarkan filter
-        List<StatisticsResponseDTO> stats = statisticsService.getStatistics(month, year);
-        
-        // Membungkus data statistik ke dalam BaseResponseDTO
-        BaseResponseDTO<List<StatisticsResponseDTO>> response = new BaseResponseDTO<>(
-                200,
-                "Statistics retrieved successfully",
-                new Date(),
-                stats
-        );
-        
-        // Mengembalikan response dengan status HTTP 200 (OK)
-        return ResponseEntity.ok(response);
+        var stats = statisticsService.getStatistics(month, year);
+        return ResponseEntity.ok(new BaseResponseDTO<>(200, "Success", new Date(), stats));
+    }
+
+    // 1. Endpoint Yearly: Statistik per Bulan dalam 1 Tahun
+    // URL: /api/statistics/revenue/yearly/{year}
+    @GetMapping("/revenue/yearly/{year}")
+    public ResponseEntity<BaseResponseDTO<List<StatisticsResponseDTO>>> getYearlyRevenue(
+            @PathVariable("year") Integer year
+    ) {
+        var stats = statisticsService.getYearlyStatistics(year);
+        return ResponseEntity.ok(new BaseResponseDTO<>(200, "Yearly statistics retrieved", new Date(), stats));
+    }
+
+    // 2. Endpoint Monthly: Statistik per Activity Type dalam 1 Bulan
+    // URL: /api/statistics/revenue/monthly/{year}/{month}
+    @GetMapping("/revenue/monthly/{year}/{month}")
+    public ResponseEntity<BaseResponseDTO<List<StatisticsResponseDTO>>> getMonthlyRevenue(
+            @PathVariable("year") Integer year,
+            @PathVariable("month") Integer month
+    ) {
+        var stats = statisticsService.getMonthlyStatistics(year, month);
+        return ResponseEntity.ok(new BaseResponseDTO<>(200, "Monthly statistics retrieved", new Date(), stats));
     }
 }

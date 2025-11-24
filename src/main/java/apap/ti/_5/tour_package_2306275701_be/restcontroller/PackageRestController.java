@@ -6,6 +6,7 @@ import apap.ti._5.tour_package_2306275701_be.restdto.response.BaseResponseDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.response.PackageDetailResponseDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.response.PackageResponseDTO;
 import apap.ti._5.tour_package_2306275701_be.restservice.PackageService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.HttpStatus;
@@ -76,7 +77,7 @@ public class PackageRestController {
      * URL: /api/package/create
      */
     @PostMapping("/create")
-    public ResponseEntity<BaseResponseDTO<PackageResponseDTO>> createPackage(@RequestBody CreatePackageRequestDTO request) {
+    public ResponseEntity<BaseResponseDTO<PackageResponseDTO>> createPackage(@Valid @RequestBody CreatePackageRequestDTO request) {
         var created = packageService.createPackage(request);
 
         BaseResponseDTO<PackageResponseDTO> response = new BaseResponseDTO<>(
@@ -118,7 +119,7 @@ public class PackageRestController {
      */
     @PutMapping("/{id}/edit")
     public ResponseEntity<BaseResponseDTO<PackageResponseDTO>> updatePackage(
-            @PathVariable String id,
+            @PathVariable String id, @Valid
             @RequestBody UpdatePackageRequestDTO request) {
         try {
             var updatedPackage = packageService.updatePackage(id, request);
