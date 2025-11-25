@@ -22,6 +22,9 @@ public class Activity {
     @Id
     private String id; // Primary Key untuk aktivitas
 
+    // @Column(nullable = false)
+    // private String userId;
+
     @Column(nullable = false)
     private String activityName; // Nama umum
 

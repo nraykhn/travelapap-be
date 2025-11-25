@@ -86,49 +86,49 @@ public class PackageServiceImpl implements PackageService {
      */
     @Override
     public List<PackageResponseDTO> getAllPackages() {
-        String currentUserId = getCurrentUserStringId(); // UUID dari Token
+        String currentUserId = getCurrentUserStringId(); // Pastikan ini UUID
         String currentUserRole = getCurrentUserRole();
 
-        // 1. Ambil Semua Data (Sort StartDate Ascending - Sesuai Backlog)
+        // 1. Ambil Semua Data (Sort StartDate Ascending)
         List<Package> allPackages = packageRepository.findAll(Sort.by(Sort.Direction.ASC, "startDate"));
 
         // 2. Filtering RBAC
         return allPackages.stream()
             .filter(pkg -> {
-                // Filter Soft Delete Global
+                // Filter Global: Jangan tampilkan yang dihapus
                 if ("Deleted".equalsIgnoreCase(pkg.getStatus())) return false;
 
-                // SUPERADMIN & VENDOR: Melihat semua package (TRUE)
+                // RULE A: Superadmin & Vendor Boleh Lihat SEMUA
                 if ("Superadmin".equalsIgnoreCase(currentUserRole) || 
                     "Tour Package Vendor".equalsIgnoreCase(currentUserRole)) {
                     return true;
                 }
 
-                // CUSTOMER: 
+                // RULE B: Customer
                 if ("Customer".equalsIgnoreCase(currentUserRole)) {
-                    // Cek 1: Buatan Sendiri (Cek apakah pkg.userId == ID login)
+                    // 1. Cek: Apakah ini Paket Saya? (Termasuk paket yang dibuatkan Admin untuk saya)
+                    // Bandingkan UUID di Paket vs UUID di Token
                     if (pkg.getUserId().equals(currentUserId)) {
                         return true;
                     }
 
-                    // Cek 2: Buatan Vendor/Admin
-                    // Panggil External API untuk cek Role pembuat paket ini
+                    // 2. Cek: Apakah ini Paket Publik (Milik Vendor/Admin)?
+                    // Cek Role pemilik paket (User ID di paket)
                     UserProfileDTO creatorProfile = externalApiService.getUserProfile(pkg.getUserId());
-                    
                     if (creatorProfile != null) {
                         String creatorRole = creatorProfile.getRoleName();
                         boolean isCreatedByVendorOrAdmin = 
                             "Superadmin".equalsIgnoreCase(creatorRole) || 
                             "Tour Package Vendor".equalsIgnoreCase(creatorRole);
                         
-                        return isCreatedByVendorOrAdmin;
+                        if (isCreatedByVendorOrAdmin) return true;
                     }
                     
-                    // Jika profil creator tidak ditemukan/error, default hide untuk keamanan
+                    // Jika bukan punya sendiri dan bukan punya admin -> Sembunyikan (Punya customer lain)
                     return false; 
                 }
 
-                return false; // Role lain/tidak dikenal
+                return false; // Role tidak dikenal
             })
             .map(this::mapPackageToDynamicResponseDTO)
             .collect(Collectors.toList());
@@ -258,11 +258,10 @@ public class PackageServiceImpl implements PackageService {
      */
     @Override
     public PackageResponseDTO createPackage(CreatePackageRequestDTO request) {
+        // --- Validasi Input ---
         if (request.getStartDate() == null || request.getEndDate() == null) {
             throw new IllegalArgumentException("Start date and End date cannot be null");
         }
-
-        // Validasi tanggal
         if (request.getEndDate().isBefore(request.getStartDate())) {
             throw new IllegalArgumentException("End date cannot be earlier than start date");
         }
@@ -273,57 +272,54 @@ public class PackageServiceImpl implements PackageService {
             throw new IllegalArgumentException("Start date cannot be in the past");
         }
         
-        // Pembuatan ID Kustom
-        // 1. Ambil tanggal hari ini (tanggal pembuatan)
+        // --- Generate ID (PKG-YYYYMMDD-XXX) ---
         LocalDate now = LocalDate.now();
-        // 2. Format menjadi YYYYMMDD (misal: 20231124)
         String dateStr = now.format(DateTimeFormatter.ofPattern("yyyyMMdd"));
-        
-        // 3. Buat Prefix: PKG-YYYYMMDD-
         String prefix = "PKG-" + dateStr + "-";
-
-        // 4. Cari ID terakhir di database yang punya prefix tersebut
         String lastId = packageRepository.findLastIdByPrefix(prefix);
         
-        // 5. Tentukan urutan angka (XXX)
         int nextNumber = 1;
         if (lastId != null) {
-            // lastId contoh: PKG-20231124-005
-            // Ambil 3 digit terakhir
-            String lastNumberStr = lastId.substring(lastId.length() - 3);
             try {
+                String lastNumberStr = lastId.substring(lastId.length() - 3);
                 nextNumber = Integer.parseInt(lastNumberStr) + 1;
             } catch (NumberFormatException e) {
-                // Fallback jika parsing gagal, kembali ke 1
                 nextNumber = 1;
             }
         }
+        String packageId = prefix + String.format("%03d", nextNumber);
 
-        // 6. Format angka menjadi 3 digit (001, 002, dst)
-        String formattedNumber = String.format("%03d", nextNumber);
-        
-        // 7. Gabungkan menjadi ID Final
-        String packageId = prefix + formattedNumber; 
-        // Hasil: PKG-20231124-001
+        // --- TENTUKAN USER ID PEMILIK (Logic Penting) ---
+        String currentUserId = getCurrentUserStringId(); // UUID Login
+        String currentUserRole = getCurrentUserRole();
+        String userIdToSave;
 
-        // --- PERUBAHAN UTAMA DI SINI ---
-        // Ambil User ID dari Token, abaikan request.getUserId() jika ada
-        String creatorUserId = getCurrentUserStringId();
+        if ("Customer".equalsIgnoreCase(currentUserRole)) {
+            // Customer WAJIB pakai ID sendiri (abaikan input)
+            userIdToSave = currentUserId;
+        } else {
+            // Admin/Vendor BISA input ID orang lain (misal buatkan paket untuk customer)
+            if (request.getUserId() != null && !request.getUserId().trim().isEmpty()) {
+                userIdToSave = request.getUserId(); 
+            } else {
+                // Jika kosong, pakai ID Admin sendiri (Paket Publik)
+                userIdToSave = currentUserId; 
+            }
+        }
 
+        // --- Simpan ---
         Package newPackage = Package.builder()
                 .id(packageId)
                 .packageName(request.getPackageName())
-                .userId(creatorUserId) // Simpan ID pemilik dari Token
+                .userId(userIdToSave) // ID yang sudah ditentukan di atas
                 .quota(request.getQuota())
-                .price(0L) // Harga awal 0, akan dihitung dinamis
-                .status("Pending") // Status awal
+                .price(0L)
+                .status("Pending")
                 .startDate(request.getStartDate())
                 .endDate(request.getEndDate())
                 .build();
         
         packageRepository.save(newPackage);
-
-        // Map ke DTO standar
         return mapPackageToResponseDTO(newPackage);
     }
 

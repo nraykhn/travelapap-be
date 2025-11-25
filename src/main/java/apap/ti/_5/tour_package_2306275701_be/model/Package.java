@@ -23,7 +23,7 @@ public class Package {
     private String id; // Primary Key untuk paket
 
     @Column(nullable = false)
-    private String userId; // ID dari pengguna (User) yang membuat paket ini (misal: PACK-user001-001)
+    private String userId; // ID dari pengguna (User) yang membuat paket ini
 
     @Column(nullable = false)
     private String packageName; // Nama dari paket tur
