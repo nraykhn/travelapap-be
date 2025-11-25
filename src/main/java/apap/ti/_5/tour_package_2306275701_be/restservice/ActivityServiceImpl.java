@@ -97,9 +97,23 @@ public class ActivityServiceImpl implements ActivityService {
 
     @Override
     public ActivityResponseDTO createActivity(CreateActivityRequestDTO request) {
+        if (request.getStartDate() == null || request.getEndDate() == null) {
+            throw new IllegalArgumentException("Start date and End date cannot be null");
+        }
+
         // Validasi Tanggal
         if (request.getEndDate().isBefore(request.getStartDate())) {
             throw new IllegalArgumentException("End date cannot be earlier than start date");
+        }
+
+        if (request.getCapacity() == null || request.getCapacity()  <= 0) {
+            throw new IllegalArgumentException("Quota must be greater than 0");
+        }
+        if (request.getPrice() == null || request.getPrice()  <= 0) {
+            throw new IllegalArgumentException("Quota must be greater than 0");
+        }
+        if (request.getStartDate().toLocalDate().isBefore(LocalDate.now())) {
+            throw new IllegalArgumentException("Start date cannot be in the past");
         }
 
         // Generate ID: ACT-{YYYYMMDD}-{XXX}
@@ -147,10 +161,24 @@ public class ActivityServiceImpl implements ActivityService {
             throw new IllegalStateException("Cannot update activity that has existing orders.");
         }
 
+        if (request.getStartDate() == null || request.getEndDate() == null) {
+            throw new IllegalArgumentException("Start date and End date cannot be null");
+        }
+
+        // Validasi Tanggal
         if (request.getEndDate().isBefore(request.getStartDate())) {
             throw new IllegalArgumentException("End date cannot be earlier than start date");
         }
 
+        if (request.getCapacity() == null || request.getCapacity()  <= 0) {
+            throw new IllegalArgumentException("Quota must be greater than 0");
+        }
+        if (request.getPrice() == null || request.getPrice()  <= 0) {
+            throw new IllegalArgumentException("Quota must be greater than 0");
+        }
+        if (request.getStartDate().toLocalDate().isBefore(LocalDate.now())) {
+            throw new IllegalArgumentException("Start date cannot be in the past");
+        }
         // Update fields (Type cannot be changed)
         activity.setActivityName(request.getActivityName());
         activity.setActivityItem(request.getActivityItem());

@@ -4,18 +4,28 @@ import apap.ti._5.tour_package_2306275701_be.model.Activity;
 import apap.ti._5.tour_package_2306275701_be.model.OrderedQuantity;
 import apap.ti._5.tour_package_2306275701_be.model.Package;
 import apap.ti._5.tour_package_2306275701_be.model.Plan;
+import apap.ti._5.tour_package_2306275701_be.restdto.external.UserProfileDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.request.CreatePackageRequestDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.request.UpdatePackageRequestDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.response.PackageDetailResponseDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.response.PackageResponseDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.response.PlanResponseDTO;
+import apap.ti._5.tour_package_2306275701_be.security.jwt.JwtUtils;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.transaction.Transactional;
 import apap.ti._5.tour_package_2306275701_be.repository.ActivityRepository;
 import apap.ti._5.tour_package_2306275701_be.repository.OrderedQuantityRepository;
 import apap.ti._5.tour_package_2306275701_be.repository.PackageRepository;
 import apap.ti._5.tour_package_2306275701_be.repository.PlanRepository;
 import lombok.RequiredArgsConstructor;
+
+import org.springframework.data.domain.Sort;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -38,6 +48,35 @@ public class PackageServiceImpl implements PackageService {
     private final PlanRepository planRepository;
     private final ActivityRepository activityRepository;
     private final OrderedQuantityRepository orderedQuantityRepository;
+    private final ExternalApiService externalApiService;
+    private final JwtUtils jwtUtils;
+
+    // --- HELPER 1: AMBIL USER ID (UUID String) DARI TOKEN ---
+    private String getCurrentUserStringId() {
+        ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        if (attributes != null) {
+            HttpServletRequest request = attributes.getRequest();
+            String authHeader = request.getHeader("Authorization");
+            
+            if (authHeader != null && authHeader.startsWith("Bearer ")) {
+                String token = authHeader.substring(7);
+                // Mengambil Claim "id" (UUID) dari token, dan return sebagai String
+                // Pastikan di database package, userId disimpan sebagai string UUID ini
+                return jwtUtils.getIdFromJwtToken(token); 
+            }
+        }
+        // Fallback (seharusnya tidak kena jika filter jalan)
+        return null; 
+    }
+
+    // --- HELPER 2: AMBIL ROLE DARI TOKEN ---
+    private String getCurrentUserRole() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth.getAuthorities().stream()
+                .findFirst()
+                .map(GrantedAuthority::getAuthority)
+                .orElse("");
+    }
 
     /**
      * Mengambil semua package yang tidak berstatus 'Deleted'.
@@ -47,15 +86,54 @@ public class PackageServiceImpl implements PackageService {
      */
     @Override
     public List<PackageResponseDTO> getAllPackages() {
-        return packageRepository.findAll().stream()
-                // Filter package yang sudah di-soft-delete
-                .filter(pkg -> !"Deleted".equalsIgnoreCase(pkg.getStatus()))
-                .sorted(java.util.Comparator.comparing(Package::getStartDate))
-                // Map ke DTO menggunakan helper yang menghitung harga dinamis
-                .map(this::mapPackageToDynamicResponseDTO)
-                .toList();
+        String currentUserId = getCurrentUserStringId(); // UUID dari Token
+        String currentUserRole = getCurrentUserRole();
+
+        // 1. Ambil Semua Data (Sort StartDate Ascending - Sesuai Backlog)
+        List<Package> allPackages = packageRepository.findAll(Sort.by(Sort.Direction.ASC, "startDate"));
+
+        // 2. Filtering RBAC
+        return allPackages.stream()
+            .filter(pkg -> {
+                // Filter Soft Delete Global
+                if ("Deleted".equalsIgnoreCase(pkg.getStatus())) return false;
+
+                // SUPERADMIN & VENDOR: Melihat semua package (TRUE)
+                if ("Superadmin".equalsIgnoreCase(currentUserRole) || 
+                    "Tour Package Vendor".equalsIgnoreCase(currentUserRole)) {
+                    return true;
+                }
+
+                // CUSTOMER: 
+                if ("Customer".equalsIgnoreCase(currentUserRole)) {
+                    // Cek 1: Buatan Sendiri (Cek apakah pkg.userId == ID login)
+                    if (pkg.getUserId().equals(currentUserId)) {
+                        return true;
+                    }
+
+                    // Cek 2: Buatan Vendor/Admin
+                    // Panggil External API untuk cek Role pembuat paket ini
+                    UserProfileDTO creatorProfile = externalApiService.getUserProfile(pkg.getUserId());
+                    
+                    if (creatorProfile != null) {
+                        String creatorRole = creatorProfile.getRoleName();
+                        boolean isCreatedByVendorOrAdmin = 
+                            "Superadmin".equalsIgnoreCase(creatorRole) || 
+                            "Tour Package Vendor".equalsIgnoreCase(creatorRole);
+                        
+                        return isCreatedByVendorOrAdmin;
+                    }
+                    
+                    // Jika profil creator tidak ditemukan/error, default hide untuk keamanan
+                    return false; 
+                }
+
+                return false; // Role lain/tidak dikenal
+            })
+            .map(this::mapPackageToDynamicResponseDTO)
+            .collect(Collectors.toList());
     }
-    
+
     /**
      * Helper untuk mengubah entitas Package menjadi DTO,
      * dengan logika kalkulasi harga dinamis berdasarkan status.
@@ -93,22 +171,59 @@ public class PackageServiceImpl implements PackageService {
      */
     @Override
     public PackageDetailResponseDTO getDetailById(String id) {
-        // Ambil package atau lempar error
-        var pkg = packageRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Package not found"));
+        // 1. Cari Package di Database
+        Package pkg = packageRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Package dengan ID " + id + " tidak ditemukan."));
 
-        // Jika di-soft-delete, anggap tidak ditemukan
+        // Cek apakah status Deleted (Soft Delete)
         if ("Deleted".equalsIgnoreCase(pkg.getStatus())) {
-            throw new RuntimeException("Package not found");
+            throw new NoSuchElementException("Package dengan ID " + id + " tidak ditemukan.");
         }
 
-        // Ambil semua plan terkait dan map ke PlanResponseDTO
-        var plans = planRepository.findByPackageEntityId(id).stream()
+        // 2. Ambil Info User yang Login
+        String currentUserId = getCurrentUserStringId(); // UUID dari Token
+        String currentUserRole = getCurrentUserRole();
+
+        // 3. VALIDASI AKSES (RBAC Sesuai Backlog Detail Package)
+        boolean isAuthorized = false;
+
+        if ("Superadmin".equalsIgnoreCase(currentUserRole) || "Tour Package Vendor".equalsIgnoreCase(currentUserRole)) {
+            // RULE: Superadmin dan Vendor Tour Package dapat melihat detail semua package -> TRUE
+            isAuthorized = true;
+        } else if ("Customer".equalsIgnoreCase(currentUserRole)) {
+            // Cek A: Milik Sendiri?
+            if (pkg.getUserId().equals(currentUserId)) {
+                isAuthorized = true;
+            } else {
+                // Cek B: Milik Vendor/Admin? (Cek ke Service Teman)
+                // Kita cek role dari user PEMBUAT paket (pkg.getUserId())
+                UserProfileDTO creatorProfile = externalApiService.getUserProfile(pkg.getUserId());
+                
+                if (creatorProfile != null) {
+                    String creatorRole = creatorProfile.getRoleName(); // Misal: "Tour Package Vendor"
+                    
+                    if ("Superadmin".equalsIgnoreCase(creatorRole) || 
+                        "Tour Package Vendor".equalsIgnoreCase(creatorRole)) {
+                        isAuthorized = true;
+                    }
+                } 
+            }
+        }
+
+        // Jika tidak lolos validasi, lempar Exception
+        if (!isAuthorized) {
+            throw new SecurityException("Anda tidak memiliki akses untuk melihat detail package ini.");
+        }
+
+        // 4. Ambil List Plans Terkait (Sesuai Backlog: "beserta semua Plans yang terkait")
+        // Kita filter plan yang statusnya "Deleted" agar tidak muncul
+        List<PlanResponseDTO> planDTOs = planRepository.findByPackageEntityId(id).stream()
+                .filter(plan -> !"Deleted".equalsIgnoreCase(plan.getStatus()))
                 .map(plan -> PlanResponseDTO.builder()
                         .id(plan.getId().toString())
                         .name(plan.getName())
                         .activityType(plan.getActivityType())
-                        .price(plan.getPrice()) // Harga plan (sudah dihitung OQService)
+                        .price(plan.getPrice())
                         .startDate(plan.getStartDate().toString())
                         .endDate(plan.getEndDate().toString())
                         .startLocation(plan.getStartLocation())
@@ -117,30 +232,23 @@ public class PackageServiceImpl implements PackageService {
                         .build())
                 .collect(Collectors.toList());
 
-        // Kalkulasi harga dinamis
-        long currentPrice;
+        // 5. Hitung Harga Display (Logika bisnis: Jika pending, harga = sum harga plan)
+        long currentPrice = pkg.getPrice();
         if ("Pending".equalsIgnoreCase(pkg.getStatus())) {
-            // Hitung harga dari daftar DTO Plan yang sudah diambil
-            currentPrice = plans.stream()
-                    .filter(planDto -> !"Deleted".equalsIgnoreCase(planDto.getStatus()))
-                    .mapToLong(PlanResponseDTO::getPrice)
-                    .sum();
-        } else {
-            // Ambil harga final jika sudah "Processed"
-            currentPrice = pkg.getPrice();
+            currentPrice = planDTOs.stream().mapToLong(PlanResponseDTO::getPrice).sum();
         }
 
-        // Buat DTO detail
+        // 6. Return Response DTO Lengkap
         return PackageDetailResponseDTO.builder()
                 .id(pkg.getId())
                 .packageName(pkg.getPackageName())
                 .userId(pkg.getUserId())
                 .quota(pkg.getQuota())
-                .price(currentPrice) // Set harga dinamis/final
+                .price(currentPrice)
                 .status(pkg.getStatus())
-                .startDate(pkg.getStartDate() != null ? pkg.getStartDate().toString() : null)
-                .endDate(pkg.getEndDate() != null ? pkg.getEndDate().toString() : null)
-                .plans(plans) // Sertakan daftar plan
+                .startDate(pkg.getStartDate().toString())
+                .endDate(pkg.getEndDate().toString())
+                .plans(planDTOs) // Include Plans
                 .build();
     }
     
@@ -150,9 +258,19 @@ public class PackageServiceImpl implements PackageService {
      */
     @Override
     public PackageResponseDTO createPackage(CreatePackageRequestDTO request) {
+        if (request.getStartDate() == null || request.getEndDate() == null) {
+            throw new IllegalArgumentException("Start date and End date cannot be null");
+        }
+
         // Validasi tanggal
         if (request.getEndDate().isBefore(request.getStartDate())) {
             throw new IllegalArgumentException("End date cannot be earlier than start date");
+        }
+        if (request.getQuota() == null || request.getQuota() <= 0) {
+            throw new IllegalArgumentException("Quota must be greater than 0");
+        }
+        if (request.getStartDate().toLocalDate().isBefore(LocalDate.now())) {
+            throw new IllegalArgumentException("Start date cannot be in the past");
         }
         
         // Pembuatan ID Kustom
@@ -188,10 +306,14 @@ public class PackageServiceImpl implements PackageService {
         String packageId = prefix + formattedNumber; 
         // Hasil: PKG-20231124-001
 
+        // --- PERUBAHAN UTAMA DI SINI ---
+        // Ambil User ID dari Token, abaikan request.getUserId() jika ada
+        String creatorUserId = getCurrentUserStringId();
+
         Package newPackage = Package.builder()
                 .id(packageId)
                 .packageName(request.getPackageName())
-                .userId(request.getUserId())
+                .userId(creatorUserId) // Simpan ID pemilik dari Token
                 .quota(request.getQuota())
                 .price(0L) // Harga awal 0, akan dihitung dinamis
                 .status("Pending") // Status awal
@@ -201,7 +323,7 @@ public class PackageServiceImpl implements PackageService {
         
         packageRepository.save(newPackage);
 
-        // Map ke DTO standar (bukan yang dinamis, karena harganya pasti 0)
+        // Map ke DTO standar
         return mapPackageToResponseDTO(newPackage);
     }
 
@@ -216,9 +338,19 @@ public class PackageServiceImpl implements PackageService {
         Package pkg = packageRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Package not found with id: " + id));
 
+            
+        String currentUserId = getCurrentUserStringId(); // UUID dari Token
+        String currentUserRole = getCurrentUserRole();
+        
         // Validasi status
         if (!"Pending".equalsIgnoreCase(pkg.getStatus())) {
             throw new IllegalStateException("Hanya package dengan status 'Pending' yang dapat dihapus.");
+        }
+
+        // Backlog: Customer hanya hapus buatan sendiri
+        // Cek kepemilikan: Apakah pkg.userId sama dengan currentUserId (UUID di token)
+        if ("Customer".equalsIgnoreCase(currentUserRole) && !pkg.getUserId().equals(currentUserId)) {
+            throw new SecurityException("Anda hanya dapat menghapus package buatan sendiri.");
         }
 
         List<Plan> plans = planRepository.findByPackageEntityId(id);
@@ -233,13 +365,6 @@ public class PackageServiceImpl implements PackageService {
                 if (orders != null && !orders.isEmpty()) {
                     // Loop setiap pesanan
                     for (OrderedQuantity order : orders) {
-                        
-                        // --- (DIHAPUS) Sesuai Aturan 7 ---
-                        // (Kapasitas tidak dikembalikan)
-                        // Activity activity = activityRepository.findById(order.getActivityId()).orElse(null);
-                        // if (activity != null) { ... }
-                        // ---
-
                         // Soft delete pesanan
                         order.setDeleted(true);
                         orderedQuantityRepository.save(order);
@@ -267,9 +392,17 @@ public class PackageServiceImpl implements PackageService {
         Package pkg = packageRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Package not found with id: " + id));
 
+        String currentUserId = getCurrentUserStringId(); // UUID dari Token
+        String currentUserRole = getCurrentUserRole();
+
         // Status harus "Pending"
         if (!"Pending".equalsIgnoreCase(pkg.getStatus())) {
             throw new IllegalStateException("Hanya package dengan status 'Pending' yang dapat diubah.");
+        }
+
+        // Cek Kepemilikan
+        if ("Customer".equalsIgnoreCase(currentUserRole) && !pkg.getUserId().equals(currentUserId)) {
+            throw new SecurityException("Anda hanya dapat mengupdate package buatan sendiri.");
         }
 
         // Tidak boleh punya plan aktif
@@ -282,6 +415,20 @@ public class PackageServiceImpl implements PackageService {
             if (!activePlans.isEmpty()) {
                  throw new IllegalStateException("Package tidak dapat diubah karena telah memiliki plan.");
             }
+        }
+
+        if (request.getStartDate() == null || request.getEndDate() == null) {
+            throw new IllegalArgumentException("Start date and End date cannot be null");
+        }
+        
+        // 1. Validasi Quota > 0
+        if (request.getQuota() == null || request.getQuota() <= 0) {
+            throw new IllegalArgumentException("Quota must be greater than 0");
+        }
+
+        // 2. Validasi startDate >= now (Tidak boleh mengubah jadi tanggal lampau)
+        if (request.getStartDate().toLocalDate().isBefore(LocalDate.now())) {
+            throw new IllegalArgumentException("Start date cannot be in the past");
         }
         
         // Tanggal
@@ -296,7 +443,7 @@ public class PackageServiceImpl implements PackageService {
         pkg.setEndDate(request.getEndDate());
         packageRepository.save(pkg);
 
-        // Kembalikan DTO dengan harga dinamis (yang mungkin 0 jika belum ada plan)
+        // Kembalikan DTO dengan harga dinamis
         return mapPackageToDynamicResponseDTO(pkg);
     }
 
@@ -315,6 +462,13 @@ public class PackageServiceImpl implements PackageService {
     public PackageResponseDTO processPackage(String id) {
         Package pkg = packageRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Package not found with id: " + id));
+        
+        String currentUserRole = getCurrentUserRole();
+
+        // Backlog: Hanya Customer yang bisa process (di deskripsi Process Package tertulis "Customer")
+        if (!"Customer".equalsIgnoreCase(currentUserRole)) {
+             throw new SecurityException("Hanya Customer yang dapat memproses package.");
+        }
 
         // Validasi 1: Status "Pending"
         if (!"Pending".equalsIgnoreCase(pkg.getStatus())) {

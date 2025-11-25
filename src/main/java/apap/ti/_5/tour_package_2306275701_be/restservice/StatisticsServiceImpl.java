@@ -53,11 +53,16 @@ public class StatisticsServiceImpl implements StatisticsService {
     @Override
     public List<StatisticsResponseDTO> getStatistics(Integer month, Integer year) {
         // Logic lama (Opsional, jika masih dipakai oleh endpoint query params)
+        if (year == null) {
+            throw new IllegalArgumentException("Parameter 'year' wajib diisi.");
+        }
+
         if (month != null && year != null) {
             return orderedQuantityRepository.findRevenueGroupedByTypeAndMonth(month, year);
         } else {
             return orderedQuantityRepository.findRevenueGroupedByType();
         }
+        
     }
 
     // Endpoint: /monthly/{year}/{month}

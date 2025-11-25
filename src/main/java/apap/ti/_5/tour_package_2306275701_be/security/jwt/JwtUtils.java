@@ -1,5 +1,5 @@
 package apap.ti._5.tour_package_2306275701_be.security.jwt;
-
+ 
 import java.util.Date;
  
 import org.slf4j.Logger;
@@ -17,10 +17,10 @@ import io.jsonwebtoken.security.SignatureException;
 public class JwtUtils {
     private static final Logger logger = LoggerFactory.getLogger(JwtUtils.class);
  
-    @Value("${tour-package-be.app.jwtSecret}")
+    @Value("${vehicle-rental-be.app.jwtSecret}")
     private String jwtSecret;
  
-    @Value("${tour-package-be.app.jwtExpirationMs}")
+    @Value("${vehicle-rental-be.app.jwtExpirationMs}")
     private int jwtExpirationMs;
  
     public String generateJwtToken(String id, String username, String email, String name, String role) {
@@ -67,12 +67,6 @@ public class JwtUtils {
     }
  
     public boolean validateJwtToken(String authToken){
-        //  Mencoba tambahkan ini
-        if (authToken == null || authToken.trim().isEmpty()) {
-            logger.error("JWT token is empty or null");
-            return false;
-        }
-
         try{
             Jwts.parser().verifyWith(Keys.hmacShaKeyFor(jwtSecret.getBytes())).build().parse(authToken);
             return true;
@@ -95,8 +89,6 @@ public class JwtUtils {
         if (authentication != null && authentication.getPrincipal() instanceof org.springframework.security.core.userdetails.User) {
             return ((org.springframework.security.core.userdetails.User) authentication.getPrincipal()).getUsername();
         }
-        //  Menambahkan debug
-        logger.debug("No authenticated user found in SecurityContext");
         return null;
     }
 }
