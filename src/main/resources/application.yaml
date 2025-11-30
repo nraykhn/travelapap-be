@@ -31,7 +31,16 @@ vehicle-rental-be:
     jwtExpirationMs: 86400000
     apiKey: "${apiKey}"
 
+bill-service-be:
+  app:
+    jwtSecret: "${JWT_SECRET_KEY}"
+    jwtExpirationMs: 86400000
+    apiKey: "${apiKey}"
+
 external:
     vehicle-rental-url: "http://localhost:8080"
+    # flight-url: "http://localhost:8084"
+    bill-service-url: "http://localhost:8084"
 
-CORS_ALLOWED_ORIGINS: http://localhost:8080,http://localhost:5173,http://localhost:5176,http://localhost:5174,http://localhost:5177
+
+CORS_ALLOWED_ORIGINS: http://localhost:8080,http://localhost:8084,http://localhost:5173,http://localhost:5176,http://localhost:5174,http://localhost:5177

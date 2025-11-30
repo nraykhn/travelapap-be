@@ -570,6 +570,23 @@ public class PackageServiceImpl implements PackageService {
         packageRepository.save(pkg);
 
         // TODO: Create Bill via External Service
+        try {
+            // Memanggil External Service untuk membuat tagihan
+            // Parameter: (customerId, packageId, amount, description)
+            externalApiService.createBill(
+                currentUserId,          // Gunakan ID Customer yang sedang login/memproses
+                pkg.getId(),            // ID Paket sebagai Service Reference
+                totalPackagePrice,      // Total Harga
+                pkg.getPackageName()    // Nama Paket sebagai Deskripsi
+            );
+            
+        } catch (Exception e) {
+            // PENTING: Exception Handler untuk Rollback
+            // Jika request ke Bill Service gagal (misal server mati, timeout),
+            // kita lempar RuntimeException agar @Transactional me-rollback perubahan di atas.
+            // (Status paket kembali "Pending", kuota activity kembali utuh).
+            throw new IllegalStateException("Gagal membuat tagihan (Bill Service Error). Proses dibatalkan. Detail: " + e.getMessage());
+        }
 
         return mapPackageToResponseDTO(pkg);
     }

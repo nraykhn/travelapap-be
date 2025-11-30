@@ -1,9 +1,11 @@
 package apap.ti._5.tour_package_2306275701_be.restservice;
 
 import apap.ti._5.tour_package_2306275701_be.restdto.response.BaseResponseDTO;
+import apap.ti._5.tour_package_2306275701_be.restdto.external.BillCreateRequestDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.external.MinEndUserResponseDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.external.UserProfileDTO;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.MediaType;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,6 +32,13 @@ public class ExternalApiService {
 
     @Value("${external.vehicle-rental-url}") // Pastikan ini ada di application.properties
     private String profileServiceUrl;
+    @Value("${external.bill-service-url}")
+    private String billServiceUrl;
+
+    @Value("${bill-service-be.app.apiKey}") // Gunakan API Key yang sama/valid
+    private String apiKeyBill;
+    @Value("${tour-package-be.app.apiKey}") // Gunakan API Key yang sama/valid
+    private String apiKey;
 
     private HttpHeaders createHeaders() {
         HttpHeaders headers = new HttpHeaders();
@@ -101,6 +110,33 @@ public class ExternalApiService {
             System.err.println("Gagal mengambil list Admin/Vendor IDs: " + e.getMessage());
         }
         return trustedIds;
+    }
+
+    public void createBill(String customerId, String packageId, Long amount, String packageName) {
+        String url = billServiceUrl + "/api/bill/create";
+
+        // 1. Buat Body Request
+        BillCreateRequestDTO request = new BillCreateRequestDTO();
+            request.setCustomerId(customerId);
+            request.setServiceName("TourPackage");
+            request.setServiceReferenceId(packageId);
+            request.setDescription("Payment for Tour Package: " + packageName);
+            request.setAmount(amount);
+
+        // 2. Buat Header (PENTING: Masukkan API KEY)
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("API-KEY", apiKeyBill); 
+
+        HttpEntity<BillCreateRequestDTO> entity = new HttpEntity<>(request, headers);
+
+        // 3. Kirim Request
+        try {
+            restTemplate.postForEntity(url, entity, Object.class);
+        } catch (Exception e) {
+            // Log error dan lempar exception agar transaksi di PackageServiceImpl rollback
+            throw new RuntimeException("Gagal membuat Bill: " + e.getMessage());
+        }
     }
 
 }
