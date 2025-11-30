@@ -6,12 +6,12 @@ stages:
 variables:
   DOCKER_IMAGE_NAME: ${DOCKER_IMAGE_NAME}
   IMAGE_TAG: $CI_COMMIT_SHORT_SHA
-  # gunakan nama yang konsisten dengan deployment.yaml
   DATABASE_URL_PROD: ${DATABASE_URL_PROD}
   DATABASE_USERNAME: ${DATABASE_USERNAME}
   DATABASE_PASSWORD: ${DATABASE_PASSWORD}
   JWT_SECRET_KEY: ${JWT_SECRET_KEY}
   apiKey: ${apiKey}
+  CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
 
 build:
   stage: build
@@ -59,22 +59,27 @@ deploy:
   script:
     - echo "Generating Kubernetes ConfigMap & Secret for TOURPACKAGE..."
 
-    # CONFIGMAP (menggunakan DATABASE_URL_PROD & DATABASE_USERNAME)
+    # CONFIGMAP (DATABASE_URL_PROD & DATABASE_USERNAME)
     - |
       printf "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: tourpackage-config\n  namespace: default\ndata:\n  DATABASE_URL_PROD: \"%s\"\n  DATABASE_USERNAME: \"%s\"\n" \
       "$DATABASE_URL_PROD" "$DATABASE_USERNAME" > configmap.yaml
 
-    # SECRET (sesuaikan key 'apiKey' karena deployment.yaml mengacu pada key ini)
+    # SECRET: DB + JWT + tour-package-be.app.apiKey (key name matches .env)
     - |
-      printf "apiVersion: v1\nkind: Secret\nmetadata:\n  name: tourpackage-be-secret\n  namespace: default\ntype: Opaque\nstringData:\n  DATABASE_PASSWORD: \"%s\"\n  JWT_SECRET_KEY: \"%s\"\n  apiKey: \"%s\"\n" \
+      printf "apiVersion: v1\nkind: Secret\nmetadata:\n  name: tourpackage-be-secret\n  namespace: default\ntype: Opaque\nstringData:\n  DATABASE_PASSWORD: \"%s\"\n  JWT_SECRET_KEY: \"%s\"\n  \"tour-package-be.app.apiKey\": \"%s\"\n" \
       "$DATABASE_PASSWORD" "$JWT_SECRET_KEY" "$apiKey" > secret.yaml
 
-    # Replace image tag
+    # SECRET: CORS
+    - |
+      printf "apiVersion: v1\nkind: Secret\nmetadata:\n  name: tourpackage-secret\n  namespace: default\ntype: Opaque\nstringData:\n  CORS_ALLOWED_ORIGINS: \"%s\"\n" \
+      "$CORS_ALLOWED_ORIGINS" > cors-secret.yaml
+
+    # Replace image tag in deployment
     - sed "s|REPLACE_ME_TAG|$IMAGE_TAG|g" k8s/deployment.yaml > deployment.yaml
 
     - echo "Uploading to EC2..."
     - ssh $EC2_USER@$EC2_HOST "mkdir -p ~/app/tourpackage/k8s"
-    - scp deployment.yaml configmap.yaml secret.yaml k8s/service.yaml k8s/ingress.yaml $EC2_USER@$EC2_HOST:~/app/tourpackage/k8s/
+    - scp deployment.yaml configmap.yaml secret.yaml cors-secret.yaml k8s/service.yaml k8s/ingress.yaml $EC2_USER@$EC2_HOST:~/app/tourpackage/k8s/
 
     - |
       ssh $EC2_USER@$EC2_HOST "

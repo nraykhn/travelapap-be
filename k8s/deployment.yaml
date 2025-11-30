@@ -46,16 +46,15 @@ spec:
                   name: tourpackage-be-secret
                   key: JWT_SECRET_KEY
 
-            - name: apiKey
+            # expose the API key using an env var name Spring can map to property tour-package-be.app.apiKey
+            - name: TOUR_PACKAGE_BE_APP_APIKEY
               valueFrom:
                 secretKeyRef:
                   name: tourpackage-be-secret
-                  key: apiKey
-
+                  key: tour-package-be.app.apiKey
 
             - name: CORS_ALLOWED_ORIGINS
               valueFrom:
                 secretKeyRef:
                   name: tourpackage-secret        
                   key: CORS_ALLOWED_ORIGINS
-
