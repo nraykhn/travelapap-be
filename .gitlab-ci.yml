@@ -4,8 +4,14 @@ stages:
   - deploy
 
 variables:
-  DOCKER_IMAGE_NAME: "nraykhn/tourpackage-2306275701-be"
+  DOCKER_IMAGE_NAME: ${DOCKER_IMAGE_NAME}
   IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+  # gunakan nama yang konsisten dengan deployment.yaml
+  DATABASE_URL_PROD: ${DATABASE_URL_PROD}
+  DATABASE_USERNAME: ${DATABASE_USERNAME}
+  DATABASE_PASSWORD: ${DATABASE_PASSWORD}
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+  apiKey: ${apiKey}
 
 build:
   stage: build
@@ -37,7 +43,7 @@ docker-push:
     - docker build -t $DOCKER_IMAGE_NAME:$IMAGE_TAG .
     - docker push $DOCKER_IMAGE_NAME:$IMAGE_TAG
   only:
-    - feat/praktikum-9
+    - deployment
 
 deploy:
   stage: deploy
@@ -53,15 +59,15 @@ deploy:
   script:
     - echo "Generating Kubernetes ConfigMap & Secret for TOURPACKAGE..."
 
-    # CONFIGMAP
+    # CONFIGMAP (menggunakan DATABASE_URL_PROD & DATABASE_USERNAME)
     - |
       printf "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: tourpackage-config\n  namespace: default\ndata:\n  DATABASE_URL_PROD: \"%s\"\n  DATABASE_USERNAME: \"%s\"\n" \
       "$DATABASE_URL_PROD" "$DATABASE_USERNAME" > configmap.yaml
 
-    # SECRET
+    # SECRET (sesuaikan key 'apiKey' karena deployment.yaml mengacu pada key ini)
     - |
-      printf "apiVersion: v1\nkind: Secret\nmetadata:\n  name: tourpackage-secret\n  namespace: default\ntype: Opaque\nstringData:\n  DATABASE_PASSWORD: \"%s\"\n  CORS_ALLOWED_ORIGINS: \"%s\"\n" \
-      "$DATABASE_PASSWORD" "$CORS_ALLOWED_ORIGINS" > secret.yaml
+      printf "apiVersion: v1\nkind: Secret\nmetadata:\n  name: tourpackage-be-secret\n  namespace: default\ntype: Opaque\nstringData:\n  DATABASE_PASSWORD: \"%s\"\n  JWT_SECRET_KEY: \"%s\"\n  apiKey: \"%s\"\n" \
+      "$DATABASE_PASSWORD" "$JWT_SECRET_KEY" "$apiKey" > secret.yaml
 
     # Replace image tag
     - sed "s|REPLACE_ME_TAG|$IMAGE_TAG|g" k8s/deployment.yaml > deployment.yaml
@@ -76,4 +82,4 @@ deploy:
         sudo k3s kubectl rollout status deployment/tourpackage-2306275701 -n default
       "
   only:
-    - feat/praktikum-9
+    - deployment

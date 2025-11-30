@@ -132,27 +132,27 @@ public class LoyaltyServiceImpl implements LoyaltyService {
 
         // 4. Generate Code: [5char_coupon]-[5char_customer]-[count]
         String couponNamePart = coupon.getName().replaceAll("\\s+", "");
-    if (couponNamePart.length() > 5) couponNamePart = couponNamePart.substring(0, 5);
-    couponNamePart = couponNamePart.toUpperCase();
+        if (couponNamePart.length() > 5) couponNamePart = couponNamePart.substring(0, 5);
+        couponNamePart = couponNamePart.toUpperCase();
 
-    // --- BAGIAN INI DIUBAH ---
-    // Gunakan getCustomerName() bukan getCustomerId()
-    String nameRaw = request.getCustomerName();
-    
-    // Validasi jaga-jaga kalau nama kosong
-    if (nameRaw == null || nameRaw.isEmpty()) {
-        nameRaw = "USER"; 
-    }
-    
-    // Bersihkan spasi jika ada nama "Alya Putri" jadi "ALYAP"
-    String customerNamePart = nameRaw.replaceAll("\\s+", ""); 
-    
-    if (customerNamePart.length() > 5) customerNamePart = customerNamePart.substring(0, 5);
-    customerNamePart = customerNamePart.toUpperCase();
-    // --------------------------
+        // --- BAGIAN INI DIUBAH ---
+        // Gunakan getCustomerName() bukan getCustomerId()
+        String nameRaw = request.getCustomerName();
+        
+        // Validasi jaga-jaga kalau nama kosong
+        if (nameRaw == null || nameRaw.isEmpty()) {
+            nameRaw = "USER"; 
+        }
+        
+        // Bersihkan spasi jika ada nama "Alya Putri" jadi "ALYAP"
+        String customerNamePart = nameRaw.replaceAll("\\s+", ""); 
+        
+        if (customerNamePart.length() > 5) customerNamePart = customerNamePart.substring(0, 5);
+        customerNamePart = customerNamePart.toUpperCase();
+        // --------------------------
 
-    long count = purchasedCouponRepository.count() + 1;
-    String uniqueCode = String.format("%s-%s-%d", couponNamePart, customerNamePart, count);
+        long count = purchasedCouponRepository.count() + 1;
+        String uniqueCode = String.format("%s-%s-%d", couponNamePart, customerNamePart, count);
 
         // 5. Simpan Purchased Coupon
         PurchasedCoupon purchased = PurchasedCoupon.builder()

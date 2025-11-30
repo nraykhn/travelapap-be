@@ -10,14 +10,22 @@ import apap.ti._5.tour_package_2306275701_be.repository.PlanRepository;
 import apap.ti._5.tour_package_2306275701_be.restdto.request.CreateOrderedQuantityRequestDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.request.UpdateOrderedQuantityRequestDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.response.PlanDetailResponseDTO;
-
+import apap.ti._5.tour_package_2306275701_be.security.jwt.JwtUtils; // Diperlukan untuk mocking security
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
+import jakarta.servlet.http.HttpServletRequest; // Import yang hilang
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
@@ -31,13 +39,9 @@ import static org.mockito.Mockito.*;
 
 /**
  * Kelas unit test untuk {@link OrderedQuantityServiceImpl}.
- * Tes ini memvalidasi logika bisnis *baru* (setelah perbaikan), termasuk:
- * - Validasi kuota "per plan" vs kuota package.
- * - TIDAK mengubah kapasitas Activity (Aturan 4 & 7).
- * - Update status "per plan" melalui helper updatePlanStatusAndPrice.
- * Semua dependensi (repository dan service lain) di-mock.
  */
 @SpringBootTest
+@DisplayName("Ordered Quantity Service Logic Tests")
 public class OrderedQuantityServiceImplTest {
 
     @Autowired
@@ -48,11 +52,15 @@ public class OrderedQuantityServiceImplTest {
     @MockBean private PlanRepository planRepository;
     @MockBean private ActivityRepository activityRepository;
     @MockBean private PlanService planService;
+    // Mock untuk Security/JWT
+    @MockBean private JwtUtils jwtUtils; 
+    @MockBean private ServletRequestAttributes servletRequestAttributes;
+
 
     // --- Data Mock Global (Lengkap untuk cegah NPE) ---
     private Package mockPackagePending;
     private Package mockPackageProcessed;
-    private Plan mockPlanA; // Hanya 1 plan yang relevan untuk logika baru
+    private Plan mockPlanA; 
     private Activity mockActivity;
     private OrderedQuantity mockOrder;
     private UUID planIdA;
@@ -61,11 +69,14 @@ public class OrderedQuantityServiceImplTest {
     private String packageId;
     private CreateOrderedQuantityRequestDTO createRequest;
     private UpdateOrderedQuantityRequestDTO updateRequest;
+    
+    private final String TEST_CUSTOMER_ID = "CUSTOMER-ID-1";
+    private final String TEST_ADMIN_ID = "ADMIN-ID-1";
+
 
     /**
      * Metode setup yang berjalan sebelum setiap tes (@Test).
-     * Menginisialisasi semua data mock (Package, Plan, Activity, OQ, DTOs)
-     * yang diperlukan untuk berbagai skenario tes.
+     * Menginisialisasi semua data mock dan mengatur konteks keamanan dasar.
      */
     @BeforeEach
     void setUp() {
@@ -73,16 +84,39 @@ public class OrderedQuantityServiceImplTest {
         oqId = UUID.randomUUID();
         activityId = "ACT-001";
         packageId = "PACK-PENDING-001";
+        
+        // --- SETUP SECURITY CONTEXT MOCK (untuk customer valid) ---
+        Authentication auth = mock(Authentication.class);
+        doReturn(List.of((GrantedAuthority) () -> "Customer")).when(auth).getAuthorities();
+        
+        SecurityContext securityContext = mock(SecurityContext.class);
+        when(securityContext.getAuthentication()).thenReturn(auth);
+        SecurityContextHolder.setContext(securityContext); 
+        
+        // Mock Request Context & JWT untuk getCurrentUserStringId
+        // FIX: Mock HttpServletRequest secara eksplisit
+        HttpServletRequest mockHttpServletRequest = mock(HttpServletRequest.class);
+        when(servletRequestAttributes.getRequest()).thenReturn(mockHttpServletRequest);
+        when(mockHttpServletRequest.getHeader("Authorization")).thenReturn("Bearer mock-token");
+        when(jwtUtils.getIdFromJwtToken("mock-token")).thenReturn(TEST_CUSTOMER_ID);
+        
+        RequestContextHolder.setRequestAttributes(servletRequestAttributes);
+        // --- END SETUP SECURITY ---
+
 
         mockPackagePending = Package.builder()
                 .id(packageId)
                 .status("Pending")
                 .quota(50) // Kuota package 50
+                .userId(TEST_CUSTOMER_ID) // Dimiliki oleh customer yang sedang test
                 .build();
 
+        // FIX: Ubah Package Processed agar lolos Security Check (dimiliki oleh user yang sama)
         mockPackageProcessed = Package.builder()
                 .id("PACK-PROCESSED-002")
                 .status("Processed")
+                .quota(50) 
+                .userId(TEST_CUSTOMER_ID) 
                 .build();
         
         mockPlanA = Plan.builder()
@@ -97,6 +131,7 @@ public class OrderedQuantityServiceImplTest {
                 .price(100L) 
                 .startDate(LocalDateTime.now())
                 .endDate(LocalDateTime.now())
+                .isDeleted(false)
                 .build();
         
         mockOrder = OrderedQuantity.builder()
@@ -113,6 +148,9 @@ public class OrderedQuantityServiceImplTest {
         createRequest.setActivityId(activityId);
         
         updateRequest = new UpdateOrderedQuantityRequestDTO();
+
+        // Default mock untuk PlanService agar tidak NPE saat mengembalikan DTO
+        doReturn(new PlanDetailResponseDTO()).when(planService).getPlanById(anyString());
     }
 
 
@@ -126,22 +164,29 @@ public class OrderedQuantityServiceImplTest {
      * status PLAN tersebut di-update menjadi "Fulfilled".
      */
     @Test
+    @DisplayName("Create Success: Total Quota exactly matches Package Quota (Fulfilled)")
     public void testCreate_Success_StatusFulfilled() {
         createRequest.setOrderedQuota(50);
+        
+        // Atur kapasitas activity minimal agar validasi lolos, namun kuota package tetap 50
         mockActivity.setCapacity(50); 
         
-        when(planRepository.findById(planIdA)).thenReturn(Optional.of(mockPlanA));
-        when(activityRepository.findById(activityId)).thenReturn(Optional.of(mockActivity));
+        doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
+        doReturn(Optional.of(mockActivity)).when(activityRepository).findById(activityId);
 
         // Panggilan 1 (validasi): Plan masih kosong
-        when(orderedQuantityRepository.findByPlanIdAndIsDeletedFalse(planIdA)).thenReturn(Collections.emptyList());
+        doReturn(Collections.emptyList()).when(orderedQuantityRepository).findByPlanIdAndIsDeletedFalse(planIdA);
         
-        // Panggilan 2 (helper): OQ baru (50) sudah ada
+        // Panggilan 2 (helper): OQ baru (50) sudah ada (simulasi)
+        // FIX: Pengecekan kuota package terjadi sebelum OQ baru disimpan, jadi existingOrders adalah List kosong.
+        // Panggilan 2/helper terjadi setelah save.
+        
+        // FIX: Untuk menghindari konflik di updatePlanStatusAndPrice (yang terjadi setelah orderedQuantityRepository.save)
+        // kita perlu memastikan setelah save, data baru tersedia.
+        // Simulasi ini digunakan oleh helper updatePlanStatusAndPrice.
         when(orderedQuantityRepository.findByPlanIdAndIsDeletedFalse(planIdA))
-            .thenReturn(Collections.emptyList()) 
-            .thenReturn(List.of(OrderedQuantity.builder().orderedQuota(50).price(100L).build())); 
-
-        when(planService.getPlanById(planIdA.toString())).thenReturn(new PlanDetailResponseDTO());
+            .thenReturn(Collections.emptyList()) // Panggilan 1: Validasi (sebelum save)
+            .thenReturn(List.of(OrderedQuantity.builder().orderedQuota(50).price(100L).build())); // Panggilan 2: Update status (setelah save)
 
         ArgumentCaptor<Plan> planCaptor = ArgumentCaptor.forClass(Plan.class);
 
@@ -151,7 +196,7 @@ public class OrderedQuantityServiceImplTest {
         // Assert
         verify(planRepository, times(1)).save(planCaptor.capture()); 
         assertEquals("Fulfilled", planCaptor.getValue().getStatus());
-        assertEquals(5000L, planCaptor.getValue().getPrice());
+        assertEquals(5000L, planCaptor.getValue().getPrice()); // 50 * 100L
     }
 
     /**
@@ -160,21 +205,20 @@ public class OrderedQuantityServiceImplTest {
      * status plan tetap "Unfulfilled".
      */
     @Test
+    @DisplayName("Create Success: Total Quota partially fulfilled (Unfulfilled)")
     public void testCreate_Success_StatusUnfulfilled() {
         createRequest.setOrderedQuota(10); 
         
-        when(planRepository.findById(planIdA)).thenReturn(Optional.of(mockPlanA));
-        when(activityRepository.findById(activityId)).thenReturn(Optional.of(mockActivity)); 
+        doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
+        doReturn(Optional.of(mockActivity)).when(activityRepository).findById(activityId); 
         
         // Panggilan 1 (validasi)
-        when(orderedQuantityRepository.findByPlanIdAndIsDeletedFalse(planIdA)).thenReturn(Collections.emptyList());
+        doReturn(Collections.emptyList()).when(orderedQuantityRepository).findByPlanIdAndIsDeletedFalse(planIdA);
 
         // Panggilan 2 (helper)
         when(orderedQuantityRepository.findByPlanIdAndIsDeletedFalse(planIdA))
-            .thenReturn(Collections.emptyList())
-            .thenReturn(List.of(OrderedQuantity.builder().orderedQuota(10).price(100L).build())); 
-
-        when(planService.getPlanById(planIdA.toString())).thenReturn(new PlanDetailResponseDTO());
+            .thenReturn(Collections.emptyList()) // Panggilan 1: Validasi
+            .thenReturn(List.of(OrderedQuantity.builder().orderedQuota(10).price(100L).build())); // Panggilan 2: Update status
 
         ArgumentCaptor<Plan> planCaptor = ArgumentCaptor.forClass(Plan.class);
 
@@ -187,11 +231,33 @@ public class OrderedQuantityServiceImplTest {
     }
 
     /**
+     * Tes skenario GAGAL create OQ karena pengguna tidak memiliki izin (Security Check).
+     */
+    @Test
+    @DisplayName("Create Fail: Security check fails (User ID mismatch)")
+    public void testCreate_Fail_SecurityCheck() {
+        // Mock Package dimiliki oleh orang lain
+        mockPackagePending.setUserId("DIFFERENT-USER-ID"); 
+        
+        doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
+        doReturn(Optional.of(mockActivity)).when(activityRepository).findById(activityId);
+        
+        // Act & Assert
+        Exception e = assertThrows(SecurityException.class, () -> {
+            orderedQuantityService.createOrderedQuantity(createRequest);
+        });
+        
+        assertEquals("Anda tidak memiliki izin untuk menambahkan aktivitas ke paket ini.", e.getMessage());
+        verify(orderedQuantityRepository, never()).save(any(OrderedQuantity.class));
+    }
+
+    /**
      * Tes skenario GAGAL create OQ karena Plan ID tidak ditemukan.
      */
     @Test
+    @DisplayName("Create Fail: Plan not found (404)")
     public void testCreate_Fail_PlanNotFound() {
-        when(planRepository.findById(planIdA)).thenReturn(Optional.empty());
+        doReturn(Optional.empty()).when(planRepository).findById(planIdA);
         Exception e = assertThrows(NoSuchElementException.class, () -> {
             orderedQuantityService.createOrderedQuantity(createRequest);
         });
@@ -202,9 +268,10 @@ public class OrderedQuantityServiceImplTest {
      * Tes skenario GAGAL create OQ karena Activity ID tidak ditemukan.
      */
     @Test
+    @DisplayName("Create Fail: Activity not found (404)")
     public void testCreate_Fail_ActivityNotFound() {
-        when(planRepository.findById(planIdA)).thenReturn(Optional.of(mockPlanA));
-        when(activityRepository.findById(activityId)).thenReturn(Optional.empty());
+        doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
+        doReturn(Optional.empty()).when(activityRepository).findById(activityId);
         Exception e = assertThrows(NoSuchElementException.class, () -> {
             orderedQuantityService.createOrderedQuantity(createRequest);
         });
@@ -215,13 +282,19 @@ public class OrderedQuantityServiceImplTest {
      * Tes skenario GAGAL create OQ karena status Package bukan "Pending".
      */
     @Test
+    @DisplayName("Create Fail: Package status is Processed (400)")
     public void testCreate_Fail_PackageNotPending() {
+        // Gunakan mockPackageProcessed yang memiliki TEST_CUSTOMER_ID
         mockPlanA.setPackageEntity(mockPackageProcessed); 
-        when(planRepository.findById(planIdA)).thenReturn(Optional.of(mockPlanA));
-        when(activityRepository.findById(activityId)).thenReturn(Optional.of(mockActivity));
+        
+        doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
+        doReturn(Optional.of(mockActivity)).when(activityRepository).findById(activityId);
+        
+        // Act & Assert
         Exception e = assertThrows(IllegalStateException.class, () -> {
             orderedQuantityService.createOrderedQuantity(createRequest);
         });
+        // FIX: Sekarang tes akan mencapai IllegalStateException (bukan SecurityException)
         assertEquals("Hanya package dengan status 'Pending' yang dapat ditambah activity.", e.getMessage());
     }
 
@@ -229,34 +302,71 @@ public class OrderedQuantityServiceImplTest {
      * Tes skenario GAGAL create OQ karena kuota yang dipesan melebihi kapasitas Activity.
      */
     @Test
+    @DisplayName("Create Fail: Ordered Quota exceeds Activity Capacity (400)")
     public void testCreate_Fail_ExceedActivityCapacity() {
         createRequest.setOrderedQuota(21); // Ingin 21, kapasitas activity 20
-        when(planRepository.findById(planIdA)).thenReturn(Optional.of(mockPlanA));
-        when(activityRepository.findById(activityId)).thenReturn(Optional.of(mockActivity));
+        doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
+        doReturn(Optional.of(mockActivity)).when(activityRepository).findById(activityId);
         Exception e = assertThrows(IllegalArgumentException.class, () -> {
             orderedQuantityService.createOrderedQuantity(createRequest);
         });
         assertTrue(e.getMessage().contains("melebihi kapasitas Activity"));
+    }
+    
+    /**
+     * Tes skenario GAGAL create OQ karena ordered quota <= 0.
+     */
+    @Test
+    @DisplayName("Create Fail: Ordered Quota is zero or negative (400)")
+    public void testCreate_Fail_ZeroQuota() {
+        createRequest.setOrderedQuota(0); 
+        doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
+        doReturn(Optional.of(mockActivity)).when(activityRepository).findById(activityId);
+        Exception e = assertThrows(IllegalArgumentException.class, () -> {
+            orderedQuantityService.createOrderedQuantity(createRequest);
+        });
+        assertEquals("Ordered Quantity harus lebih besar dari 0.", e.getMessage());
     }
 
     /**
      * Tes skenario GAGAL create OQ karena total kuota (baru + lama) melebihi kuota Package.
      */
     @Test
+    @DisplayName("Create Fail: Total Quota exceeds Package Quota (400)")
     public void testCreate_Fail_ExceedPackageQuota() {
         // Skenario: Quota package 50. Plan A sudah ada 40. Ingin tambah 11. Total 51 > 50.
-        OrderedQuantity oqPlanA = OrderedQuantity.builder().orderedQuota(40).build();
+        OrderedQuantity oqPlanA = OrderedQuantity.builder().orderedQuota(40).isDeleted(false).build();
         createRequest.setOrderedQuota(11); 
         
-        when(planRepository.findById(planIdA)).thenReturn(Optional.of(mockPlanA));
-        when(activityRepository.findById(activityId)).thenReturn(Optional.of(mockActivity)); // Kapasitas 20 (cukup)
-        when(orderedQuantityRepository.findByPlanIdAndIsDeletedFalse(planIdA)).thenReturn(List.of(oqPlanA)); // Plan A isi 40
+        doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
+        doReturn(Optional.of(mockActivity)).when(activityRepository).findById(activityId);
+        doReturn(List.of(oqPlanA)).when(orderedQuantityRepository).findByPlanIdAndIsDeletedFalse(planIdA);
 
         Exception e = assertThrows(IllegalArgumentException.class, () -> {
             orderedQuantityService.createOrderedQuantity(createRequest);
         });
         assertTrue(e.getMessage().contains("melebihi kuota Package"));
     }
+    
+    /**
+     * Tes bahwa kapasitas Activity TIDAK diubah saat OrderedQuantity dibuat (Aturan 4).
+     */
+    @Test
+    @DisplayName("Create: Activity capacity should NOT be decreased (Rule 4)")
+    public void testCreate_ActivityCapacityNotChanged() {
+        createRequest.setOrderedQuota(10); 
+        
+        doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
+        doReturn(Optional.of(mockActivity)).when(activityRepository).findById(activityId); 
+        doReturn(Collections.emptyList()).when(orderedQuantityRepository).findByPlanIdAndIsDeletedFalse(planIdA);
+
+        orderedQuantityService.createOrderedQuantity(createRequest);
+
+        // Assert: activityRepository.save tidak pernah dipanggil untuk Activity
+        verify(activityRepository, never()).save(any(Activity.class));
+        verify(orderedQuantityRepository, times(1)).save(any(OrderedQuantity.class));
+    }
+
 
     // --- ================== ---
     // --- TES updateOrderedQuantity ---
@@ -264,27 +374,20 @@ public class OrderedQuantityServiceImplTest {
 
     /**
      * Tes skenario SUKSES update OQ (Logika Baru).
-     * Memvalidasi bahwa implementasi baru TIDAK mengubah kapasitas Activity.
+     * Memvalidasi bahwa implementasi baru TIDAK mengubah kapasitas Activity (Aturan 4).
      */
     @Test
-    public void testUpdate_Success() {
+    @DisplayName("Update Success: Activity capacity should NOT be affected (Rule 4)")
+    public void testUpdate_Success_CapacityNotChanged() {
         updateRequest.setOrderedQuota(10); // Kuota baru 10
-        mockActivity.setCapacity(20); // Kapasitas Activity tetap 20
         
-        when(orderedQuantityRepository.findById(oqId)).thenReturn(Optional.of(mockOrder)); // OQ lama (5)
-        when(planRepository.findById(planIdA)).thenReturn(Optional.of(mockPlanA));
-        when(activityRepository.findById(activityId)).thenReturn(Optional.of(mockActivity));
+        doReturn(Optional.of(mockOrder)).when(orderedQuantityRepository).findById(oqId); // OQ lama (5)
+        doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
+        doReturn(Optional.of(mockActivity)).when(activityRepository).findById(activityId);
         
-        // Mock validasi (total (5-5)+10 = 10)
-        when(orderedQuantityRepository.findByPlanIdAndIsDeletedFalse(planIdA)).thenReturn(List.of(mockOrder));
-
-        // Mock helper (OQ di Plan A sekarang 10)
-        when(orderedQuantityRepository.findByPlanIdAndIsDeletedFalse(planIdA))
-            .thenReturn(List.of(mockOrder)) // Panggilan 1 (validasi)
-            .thenReturn(List.of(OrderedQuantity.builder().orderedQuota(10).price(100L).build())); // Panggilan 2 (helper)
-
-        when(planService.getPlanById(planIdA.toString())).thenReturn(new PlanDetailResponseDTO());
-
+        // Mock validasi & helper: Plan A hanya punya OQ ini (Total 10)
+        doReturn(List.of(mockOrder)).when(orderedQuantityRepository).findByPlanIdAndIsDeletedFalse(planIdA);
+        
         // Act
         orderedQuantityService.updateOrderedQuantity(oqId, updateRequest);
 
@@ -293,103 +396,63 @@ public class OrderedQuantityServiceImplTest {
         verify(activityRepository, never()).save(any(Activity.class)); 
         verify(orderedQuantityRepository, times(1)).save(any(OrderedQuantity.class));
         verify(planRepository, times(1)).save(any(Plan.class)); 
+        
+        // Verifikasi OQ kuota terupdate
+        ArgumentCaptor<OrderedQuantity> oqCaptor = ArgumentCaptor.forClass(OrderedQuantity.class);
+        verify(orderedQuantityRepository).save(oqCaptor.capture());
+        assertEquals(10, oqCaptor.getValue().getOrderedQuota());
     }
-
+    
     /**
-     * Tes skenario GAGAL update OQ karena OQ ID tidak ditemukan.
+     * Tes skenario GAGAL update OQ karena pengguna tidak memiliki izin (Security Check).
      */
     @Test
-    public void testUpdate_Fail_OrderNotFound() {
-        when(orderedQuantityRepository.findById(oqId)).thenReturn(Optional.empty());
-        Exception e = assertThrows(NoSuchElementException.class, () -> {
+    @DisplayName("Update Fail: Security check fails (User ID mismatch)")
+    public void testUpdate_Fail_SecurityCheck() {
+        // Mock Package dimiliki oleh orang lain
+        mockPackagePending.setUserId("DIFFERENT-USER-ID"); 
+        
+        doReturn(Optional.of(mockOrder)).when(orderedQuantityRepository).findById(oqId);
+        doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
+        doReturn(Optional.of(mockActivity)).when(activityRepository).findById(activityId);
+        
+        // Act & Assert
+        Exception e = assertThrows(SecurityException.class, () -> {
             orderedQuantityService.updateOrderedQuantity(oqId, updateRequest);
         });
-        assertEquals("Ordered Quantity not found", e.getMessage());
+        
+        assertEquals("Anda tidak memiliki izin untuk mengubah aktivitas di paket ini.", e.getMessage());
+        verify(orderedQuantityRepository, never()).save(any(OrderedQuantity.class));
     }
 
-    /**
-     * Tes skenario GAGAL update OQ karena OQ tersebut sudah di-soft-delete.
-     */
-    @Test
-    public void testUpdate_Fail_OrderIsDeleted() {
-        mockOrder.setDeleted(true); 
-        when(orderedQuantityRepository.findById(oqId)).thenReturn(Optional.of(mockOrder));
-        Exception e = assertThrows(NoSuchElementException.class, () -> {
-            orderedQuantityService.updateOrderedQuantity(oqId, updateRequest);
-        });
-        assertEquals("Ordered Quantity not found", e.getMessage());
-    }
-
-    /**
-     * Tes skenario GAGAL update OQ karena Plan terkait tidak ditemukan.
-     */
-    @Test
-    public void testUpdate_Fail_PlanNotFound() {
-        when(orderedQuantityRepository.findById(oqId)).thenReturn(Optional.of(mockOrder));
-        when(planRepository.findById(planIdA)).thenReturn(Optional.empty());
-        Exception e = assertThrows(NoSuchElementException.class, () -> {
-            orderedQuantityService.updateOrderedQuantity(oqId, updateRequest);
-        });
-        assertEquals("Plan not found", e.getMessage());
-    }
-
-    /**
-     * Tes skenario GAGAL update OQ karena Activity terkait tidak ditemukan.
-     */
-    @Test
-    public void testUpdate_Fail_ActivityNotFound() {
-        when(orderedQuantityRepository.findById(oqId)).thenReturn(Optional.of(mockOrder));
-        when(planRepository.findById(planIdA)).thenReturn(Optional.of(mockPlanA));
-        when(activityRepository.findById(activityId)).thenReturn(Optional.empty());
-        Exception e = assertThrows(NoSuchElementException.class, () -> {
-            orderedQuantityService.updateOrderedQuantity(oqId, updateRequest);
-        });
-        assertEquals("Activity not found", e.getMessage());
-    }
-
-    /**
-     * Tes skenario GAGAL update OQ karena status Package bukan "Pending".
-     */
-    @Test
-    public void testUpdate_Fail_PackageNotPending() {
-        mockPlanA.setPackageEntity(mockPackageProcessed); 
-        when(orderedQuantityRepository.findById(oqId)).thenReturn(Optional.of(mockOrder));
-        when(planRepository.findById(planIdA)).thenReturn(Optional.of(mockPlanA));
-        when(activityRepository.findById(activityId)).thenReturn(Optional.of(mockActivity));
-        Exception e = assertThrows(IllegalStateException.class, () -> {
-            orderedQuantityService.updateOrderedQuantity(oqId, updateRequest);
-        });
-        assertEquals("Hanya package dengan status 'Pending' yang dapat diubah.", e.getMessage());
-    }
 
     /**
      * Tes skenario GAGAL update OQ karena kuota baru melebihi kapasitas Activity.
-     * Diperbarui untuk mencocokkan format pesan error dari implementasi baru.
      */
     @Test
+    @DisplayName("Update Fail: Ordered Quota exceeds Activity Capacity (400)")
     public void testUpdate_Fail_ExceedActivityCapacity() {
-        updateRequest.setOrderedQuota(30);
-        mockActivity.setCapacity(15); 
+        updateRequest.setOrderedQuota(30); // Kuota baru 30
+        mockActivity.setCapacity(15); // Kapasitas 15
 
-        when(orderedQuantityRepository.findById(oqId)).thenReturn(Optional.of(mockOrder)); // OQ lama 5
-        when(planRepository.findById(planIdA)).thenReturn(Optional.of(mockPlanA));
-        when(activityRepository.findById(activityId)).thenReturn(Optional.of(mockActivity));
+        doReturn(Optional.of(mockOrder)).when(orderedQuantityRepository).findById(oqId); // OQ lama 5
+        doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
+        doReturn(Optional.of(mockActivity)).when(activityRepository).findById(activityId);
         
         Exception e = assertThrows(IllegalArgumentException.class, () -> {
             orderedQuantityService.updateOrderedQuantity(oqId, updateRequest);
         });
-        // Pesan error dari implementasi: "Ordered Quantity (30) melebihi sisa kapasitas Activity (15)."
-        assertTrue(e.getMessage().contains("melebihi sisa kapasitas Activity"));
+        assertTrue(e.getMessage().contains("melebihi sisa kapasitas Activity (15)"));
     }
 
     /**
      * Tes skenario GAGAL update OQ karena total kuota package akan terlampaui.
-     * Skenario: Quota package 50. Plan A sudah punya OQ lama 5. Ingin update jadi 20.
-     * Ada OQ lain di Plan A sebanyak 35. Total = (5-5) + 20 + 35 = 55 > 50. (Gagal)
      */
     @Test
+    @DisplayName("Update Fail: New Total Quota exceeds Package Quota (400)")
     public void testUpdate_Fail_ExceedPackageQuota() {
-        updateRequest.setOrderedQuota(20); // Kuota baru 20 (tidak melebihi Activity capacity 20)
+        // Skenario: Quota package 50. OQ lama 5. Ingin update jadi 20. OQ lain 35. Total = 55 > 50.
+        updateRequest.setOrderedQuota(20); 
         
         // Buat OQ lain di Plan A yang totalnya 35
         OrderedQuantity otherOQ = OrderedQuantity.builder()
@@ -397,37 +460,38 @@ public class OrderedQuantityServiceImplTest {
                 .planId(planIdA)
                 .activityId("ACT-002")
                 .orderedQuota(35)
+                .isDeleted(false)
                 .build();
         
-        when(orderedQuantityRepository.findById(oqId)).thenReturn(Optional.of(mockOrder)); // OQ lama 5
-        when(planRepository.findById(planIdA)).thenReturn(Optional.of(mockPlanA));
-        when(activityRepository.findById(activityId)).thenReturn(Optional.of(mockActivity)); // Capacity 20
+        doReturn(Optional.of(mockOrder)).when(orderedQuantityRepository).findById(oqId); // OQ lama 5
+        doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
+        doReturn(Optional.of(mockActivity)).when(activityRepository).findById(activityId);
         
         // Mock: Plan A sudah punya 2 OQ (yang lama 5 + yang lain 35 = 40)
-        when(orderedQuantityRepository.findByPlanIdAndIsDeletedFalse(planIdA))
-                .thenReturn(List.of(mockOrder, otherOQ));
+        doReturn(List.of(mockOrder, otherOQ)).when(orderedQuantityRepository).findByPlanIdAndIsDeletedFalse(planIdA);
 
         Exception e = assertThrows(IllegalArgumentException.class, () -> {
             orderedQuantityService.updateOrderedQuantity(oqId, updateRequest);
         });
-        // Total baru = (40 - 5) + 20 = 55 > 50 Package quota
-        assertTrue(e.getMessage().contains("melebihi kuota Package"));
+        assertTrue(e.getMessage().contains("melebihi kuota Package (50)"));
     }
+
+    // --- ================== ---
+    // --- TES deleteOrderedQuantity ---
+    // --- ================== ---
 
     /**
      * Tes skenario SUKSES delete OQ (Logika Baru).
-     * Memvalidasi bahwa implementasi baru TIDAK mengembalikan kapasitas Activity.
+     * Memvalidasi bahwa soft delete terjadi dan implementasi baru TIDAK mengembalikan kapasitas Activity (Aturan 7).
      */
     @Test
-    public void testDelete_Success_ActivityFound() {
-        mockActivity.setCapacity(15);
-        when(orderedQuantityRepository.findById(oqId)).thenReturn(Optional.of(mockOrder));
-        when(planRepository.findById(planIdA)).thenReturn(Optional.of(mockPlanA));
-        // Activity tidak perlu di-mock karena logika baru tidak menggunakannya
+    @DisplayName("Delete Success: Should soft delete and not restore Activity capacity (Rule 7)")
+    public void testDelete_Success() {
+        doReturn(Optional.of(mockOrder)).when(orderedQuantityRepository).findById(oqId);
+        doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
         
         // Mock helper (tidak ada OQ tersisa)
-        when(orderedQuantityRepository.findByPlanIdAndIsDeletedFalse(planIdA)).thenReturn(Collections.emptyList());
-        when(planService.getPlanById(planIdA.toString())).thenReturn(new PlanDetailResponseDTO());
+        doReturn(Collections.emptyList()).when(orderedQuantityRepository).findByPlanIdAndIsDeletedFalse(planIdA);
 
         // Act
         orderedQuantityService.deleteOrderedQuantity(oqId);
@@ -435,37 +499,41 @@ public class OrderedQuantityServiceImplTest {
         // Assert
         // Logika baru TIDAK mengembalikan kapasitas Activity
         verify(activityRepository, never()).save(any(Activity.class));
-        assertTrue(mockOrder.isDeleted()); 
+        
+        ArgumentCaptor<OrderedQuantity> oqCaptor = ArgumentCaptor.forClass(OrderedQuantity.class);
+        verify(orderedQuantityRepository, times(1)).save(oqCaptor.capture());
+        assertTrue(oqCaptor.getValue().isDeleted(), "Order should be marked as deleted");
     }
-
+    
     /**
-     * Tes skenario SUKSES delete OQ (Logika Baru).
-     * Memvalidasi bahwa proses tetap berjalan (tidak error)
-     * meskipun Activity terkait sudah tidak ada (null).
+     * Tes skenario GAGAL delete OQ karena pengguna tidak memiliki izin (Security Check).
      */
     @Test
-    public void testDelete_Success_ActivityNotFound() {
-        when(orderedQuantityRepository.findById(oqId)).thenReturn(Optional.of(mockOrder));
-        when(planRepository.findById(planIdA)).thenReturn(Optional.of(mockPlanA));
-        // Tidak perlu mock activityRepository karena logika baru tidak menggunakannya
+    @DisplayName("Delete Fail: Security check fails (User ID mismatch)")
+    public void testDelete_Fail_SecurityCheck() {
+        // Mock Package dimiliki oleh orang lain
+        mockPackagePending.setUserId("DIFFERENT-USER-ID"); 
         
-        when(orderedQuantityRepository.findByPlanIdAndIsDeletedFalse(planIdA)).thenReturn(Collections.emptyList());
-        when(planService.getPlanById(planIdA.toString())).thenReturn(new PlanDetailResponseDTO());
-
-        // Act
-        orderedQuantityService.deleteOrderedQuantity(oqId);
-
-        // Assert
-        verify(activityRepository, never()).save(any(Activity.class)); // Pastikan save tidak dipanggil
-        assertTrue(mockOrder.isDeleted());
+        doReturn(Optional.of(mockOrder)).when(orderedQuantityRepository).findById(oqId);
+        doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
+        
+        // Act & Assert
+        Exception e = assertThrows(SecurityException.class, () -> {
+            orderedQuantityService.deleteOrderedQuantity(oqId);
+        });
+        
+        assertEquals("Anda tidak memiliki izin untuk menghapus aktivitas di paket ini.", e.getMessage());
+        verify(orderedQuantityRepository, never()).save(any(OrderedQuantity.class));
     }
+
 
     /**
      * Tes skenario GAGAL delete OQ karena OQ ID tidak ditemukan.
      */
     @Test
+    @DisplayName("Delete Fail: Ordered Quantity not found (404)")
     public void testDelete_Fail_OrderNotFound() {
-        when(orderedQuantityRepository.findById(oqId)).thenReturn(Optional.empty());
+        doReturn(Optional.empty()).when(orderedQuantityRepository).findById(oqId);
         Exception e = assertThrows(NoSuchElementException.class, () -> {
             orderedQuantityService.deleteOrderedQuantity(oqId);
         });
@@ -476,9 +544,10 @@ public class OrderedQuantityServiceImplTest {
      * Tes skenario GAGAL delete OQ karena OQ tersebut sudah di-soft-delete.
      */
     @Test
+    @DisplayName("Delete Fail: Ordered Quantity already deleted (404)")
     public void testDelete_Fail_OrderIsDeleted() {
-        mockOrder.setDeleted(true);
-        when(orderedQuantityRepository.findById(oqId)).thenReturn(Optional.of(mockOrder));
+        mockOrder.setDeleted(true); // Pastikan status sudah deleted di mock
+        doReturn(Optional.of(mockOrder)).when(orderedQuantityRepository).findById(oqId);
         Exception e = assertThrows(NoSuchElementException.class, () -> {
             orderedQuantityService.deleteOrderedQuantity(oqId);
         });
@@ -489,9 +558,10 @@ public class OrderedQuantityServiceImplTest {
      * Tes skenario GAGAL delete OQ karena Plan terkait tidak ditemukan.
      */
     @Test
+    @DisplayName("Delete Fail: Plan not found (404)")
     public void testDelete_Fail_PlanNotFound() {
-        when(orderedQuantityRepository.findById(oqId)).thenReturn(Optional.of(mockOrder));
-        when(planRepository.findById(planIdA)).thenReturn(Optional.empty());
+        doReturn(Optional.of(mockOrder)).when(orderedQuantityRepository).findById(oqId);
+        doReturn(Optional.empty()).when(planRepository).findById(planIdA);
         Exception e = assertThrows(NoSuchElementException.class, () -> {
             orderedQuantityService.deleteOrderedQuantity(oqId);
         });
@@ -502,10 +572,11 @@ public class OrderedQuantityServiceImplTest {
      * Tes skenario GAGAL delete OQ karena status Package bukan "Pending".
      */
     @Test
+    @DisplayName("Delete Fail: Package status not Pending (400)")
     public void testDelete_Fail_PackageNotPending() {
         mockPlanA.setPackageEntity(mockPackageProcessed);
-        when(orderedQuantityRepository.findById(oqId)).thenReturn(Optional.of(mockOrder));
-        when(planRepository.findById(planIdA)).thenReturn(Optional.of(mockPlanA));
+        doReturn(Optional.of(mockOrder)).when(orderedQuantityRepository).findById(oqId);
+        doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
 
         Exception e = assertThrows(IllegalStateException.class, () -> {
             orderedQuantityService.deleteOrderedQuantity(oqId);

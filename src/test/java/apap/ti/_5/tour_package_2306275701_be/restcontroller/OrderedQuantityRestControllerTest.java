@@ -4,258 +4,279 @@ import apap.ti._5.tour_package_2306275701_be.restdto.request.CreateOrderedQuanti
 import apap.ti._5.tour_package_2306275701_be.restdto.request.UpdateOrderedQuantityRequestDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.response.PlanDetailResponseDTO;
 import apap.ti._5.tour_package_2306275701_be.restservice.OrderedQuantityService;
+import apap.ti._5.tour_package_2306275701_be.security.jwt.JwtUtils; // Import JwtUtils
 import com.fasterxml.jackson.databind.ObjectMapper;
-
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.NoSuchElementException;
 import java.util.UUID;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertThrows; // Tambahkan import ini
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq; 
-import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * Unit test untuk {OrderedQuantityRestController}.
- * Menggunakan MockMvc untuk simulasi request HTTP dan mem-mock dependency
- */
-@SpringBootTest
-@AutoConfigureMockMvc
-public class OrderedQuantityRestControllerTest {
+@WebMvcTest(controllers = OrderedQuantityRestController.class)
+@AutoConfigureMockMvc(addFilters = false)
+@ActiveProfiles("test")
+@DisplayName("Ordered Quantity REST Controller Tests")
+class OrderedQuantityRestControllerTest {
 
     @Autowired
-    private MockMvc mockMvc; // Untuk melakukan simulasi request HTTP
+    private MockMvc mockMvc;
 
-    @MockBean // Membuat mock dari OrderedQuantityService
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @MockBean
     private OrderedQuantityService orderedQuantityService;
 
-    @Autowired
-    private ObjectMapper objectMapper; // Untuk konversi objek Java ke JSON String
+    // Tambahkan MockBean untuk JwtUtils agar dependency injection terpenuhi
+    @MockBean
+    private JwtUtils jwtUtils;
 
-    private CreateOrderedQuantityRequestDTO validCreateRequest; // DTO valid untuk tes POST
-    private UpdateOrderedQuantityRequestDTO validUpdateRequest; // DTO valid untuk tes PUT
-    private UUID mockOqId; // ID palsu untuk OrderedQuantity
+    private PlanDetailResponseDTO planDetailResponseDTO;
+    private CreateOrderedQuantityRequestDTO createOrderedQuantityRequest;
+    private UpdateOrderedQuantityRequestDTO updateOrderedQuantityRequest;
+    private UUID mockId;
+    private UUID planId;
 
-    /**
-     * Metode setup yang berjalan sebelum setiap tes (@Test).
-     * Menginisialisasi data DTO yang valid untuk digunakan dalam tes.
-     */
     @BeforeEach
     void setUp() {
-        mockOqId = UUID.randomUUID();
+        mockId = UUID.randomUUID();
+        planId = UUID.randomUUID();
 
-        // Buat DTO yang VALID agar lolos validasi @Valid di controller
-        validCreateRequest = new CreateOrderedQuantityRequestDTO();
-        validCreateRequest.setPlanId(UUID.randomUUID());
-        validCreateRequest.setActivityId("ACT-001");
-        validCreateRequest.setOrderedQuota(10); 
+        // Setup Mock Response
+        planDetailResponseDTO = new PlanDetailResponseDTO();
 
-        validUpdateRequest = new UpdateOrderedQuantityRequestDTO();
-        validUpdateRequest.setOrderedQuota(5); 
+        // Setup Create Request
+        createOrderedQuantityRequest = new CreateOrderedQuantityRequestDTO();
+        createOrderedQuantityRequest.setPlanId(planId);
+        createOrderedQuantityRequest.setActivityId("ACT-123");
+        createOrderedQuantityRequest.setOrderedQuota(5);
+
+        // Setup Update Request
+        updateOrderedQuantityRequest = new UpdateOrderedQuantityRequestDTO();
+        updateOrderedQuantityRequest.setOrderedQuota(10);
     }
 
-    /**
-     * Tes skenario SUKSES (201 Created) untuk endpoint POST /create.
-     */
-    @Test
-    public void testAddActivityToPlan_Success_201() throws Exception {
-        // DTO valid, service berhasil
-        // Atur mock service untuk mengembalikan DTO kosong saat dipanggil
-        when(orderedQuantityService.createOrderedQuantity(any(CreateOrderedQuantityRequestDTO.class)))
-                .thenReturn(new PlanDetailResponseDTO());
+    // ==================== CREATE ORDERED QUANTITY TESTS ====================
 
-        // Lakukan request POST dan validasi respons
+    @Test
+    @DisplayName("Should create ordered quantity successfully")
+    void testAddActivityToPlan_Success() throws Exception {
+        when(orderedQuantityService.createOrderedQuantity(any(CreateOrderedQuantityRequestDTO.class)))
+                .thenReturn(planDetailResponseDTO);
+
         mockMvc.perform(post("/api/ordered-activities/create")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(validCreateRequest))) // Kirim DTO valid sbg body
-                .andExpect(status().isCreated()) // Harapkan status 201
+                        .content(objectMapper.writeValueAsString(createOrderedQuantityRequest)))
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value(201))
-                .andExpect(jsonPath("$.message").value("Activity added to plan successfully"));
+                .andExpect(jsonPath("$.message").value("Activity added to plan successfully"))
+                .andExpect(jsonPath("$.data").exists());
+
+        verify(orderedQuantityService, times(1)).createOrderedQuantity(any());
     }
 
-    /**
-     * Tes skenario GAGAL (404 Not Found) untuk endpoint POST /create.
-     * Ini terjadi jika service melempar NoSuchElementException.
-     */
     @Test
-    public void testAddActivityToPlan_Fail_NotFound_404() throws Exception {
-        //  DTO valid, service melempar NoSuchElementException
-        String errorMsg = "Plan not found";
-        // Atur mock service untuk melempar error saat dipanggil
-        when(orderedQuantityService.createOrderedQuantity(any(CreateOrderedQuantityRequestDTO.class)))
-                .thenThrow(new NoSuchElementException(errorMsg));
-
-        // Lakukan request POST dan validasi respons error 404
-        mockMvc.perform(post("/api/ordered-activities/create")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(validCreateRequest)))
-                .andExpect(status().isNotFound()) // Harapkan status 404
-                .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.message").value(errorMsg));
-    }
-
-    /**
-     * Tes skenario GAGAL (400 Bad Request) untuk endpoint POST /create.
-     * Ini terjadi jika service melempar error logika (misal: kuota tidak cukup).
-     */
-    @Test
-    public void testAddActivityToPlan_Fail_BadRequest_400() throws Exception {
-        // DTO valid, service melempar IllegalStateException (misal: kuota tidak cukup)
-        String errorMsg = "Total Ordered Quantity melebihi kuota Package";
-        // Atur mock service untuk melempar error saat dipanggil
-        when(orderedQuantityService.createOrderedQuantity(any(CreateOrderedQuantityRequestDTO.class)))
-                .thenThrow(new IllegalStateException(errorMsg));
-
-        // Lakukan request POST dan validasi respons error 400
-        mockMvc.perform(post("/api/ordered-activities/create")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(validCreateRequest)))
-                .andExpect(status().isBadRequest()) // Harapkan status 400
-                .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value(errorMsg));
-    }
-
-    /**
-     * Tes skenario GAGAL (400 Bad Request) untuk endpoint POST /create.
-     * Ini terjadi jika DTO yang dikirim tidak lolos anotasi validasi (@Valid).
-     */
-    @Test
-    public void testAddActivityToPlan_Fail_Validation_400() throws Exception {
-        // DTO tidak valid (misal: quota 0), ditangkap oleh @Valid
+    @DisplayName("Should return bad request when creating with validation error")
+    void testAddActivityToPlan_ValidationError() throws Exception {
         CreateOrderedQuantityRequestDTO invalidRequest = new CreateOrderedQuantityRequestDTO();
-        invalidRequest.setPlanId(null); // Gagal @NotNull
-        invalidRequest.setOrderedQuota(0); // Gagal @Min(1)
+        // Field kosong untuk memicu @Valid error
 
-        // Lakukan request POST dengan DTO tidak valid
         mockMvc.perform(post("/api/ordered-activities/create")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(invalidRequest)))
-                .andExpect(status().isBadRequest()); // Langsung 400 dari Spring Validation
+                .andExpect(status().isBadRequest()); 
+
+        verify(orderedQuantityService, never()).createOrderedQuantity(any());
     }
 
-    /**
-     * Tes skenario SUKSES (200 OK) untuk endpoint PUT /{id}/edit.
-     */
     @Test
-    public void testUpdateActivity_Success_200() throws Exception {
-        // DTO valid, service berhasil
-        // Atur mock service untuk berhasil saat dipanggil dengan ID dan DTO yang sesuai
-        when(orderedQuantityService.updateOrderedQuantity(eq(mockOqId), any(UpdateOrderedQuantityRequestDTO.class)))
-                .thenReturn(new PlanDetailResponseDTO());
+    @DisplayName("Should return not found when Plan or Activity does not exist")
+    void testAddActivityToPlan_NotFound() throws Exception {
+        when(orderedQuantityService.createOrderedQuantity(any(CreateOrderedQuantityRequestDTO.class)))
+                .thenThrow(new NoSuchElementException("Plan ID not found"));
 
-        // Lakukan request PUT dan validasi respons
-        mockMvc.perform(put("/api/ordered-activities/" + mockOqId + "/edit")
+        mockMvc.perform(post("/api/ordered-activities/create")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(validUpdateRequest)))
-                .andExpect(status().isOk()) // Harapkan status 200 OK
-                .andExpect(jsonPath("$.status").value(200))
-                .andExpect(jsonPath("$.message").value("Ordered activity updated successfully"));
-    }
-
-    /**
-     * Tes skenario GAGAL (404 Not Found) untuk endpoint PUT /{id}/edit.
-     * Ini terjadi jika OQ ID tidak ditemukan (service melempar NoSuchElementException).
-     */
-    @Test
-    public void testUpdateActivity_Fail_NotFound_404() throws Exception {
-        // DTO valid, service melempar NoSuchElementException
-        String errorMsg = "Ordered Quantity not found";
-        // Atur mock service untuk melempar error
-        when(orderedQuantityService.updateOrderedQuantity(eq(mockOqId), any(UpdateOrderedQuantityRequestDTO.class)))
-                .thenThrow(new NoSuchElementException(errorMsg));
-
-        // Lakukan request PUT dan validasi respons error 404
-        mockMvc.perform(put("/api/ordered-activities/" + mockOqId + "/edit")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(validUpdateRequest)))
-                .andExpect(status().isNotFound()) // Harapkan status 404
+                        .content(objectMapper.writeValueAsString(createOrderedQuantityRequest)))
+                .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.message").value(errorMsg));
+                .andExpect(jsonPath("$.message").value(containsString("Plan ID not found")));
+
+        verify(orderedQuantityService, times(1)).createOrderedQuantity(any());
     }
 
-    /**
-     * Tes skenario GAGAL (400 Bad Request) untuk endpoint PUT /{id}/edit.
-     * Ini terjadi jika service melempar error logika (misal: kuota tidak cukup).
-     */
     @Test
-    public void testUpdateActivity_Fail_BadRequest_400() throws Exception {
-        // DTO valid, service melempar IllegalArgumentException (misal: kuota activity tidak cukup)
-        String errorMsg = "Ordered Quantity melebihi sisa kapasitas Activity.";
-        // Atur mock service untuk melempar error
-        when(orderedQuantityService.updateOrderedQuantity(eq(mockOqId), any(UpdateOrderedQuantityRequestDTO.class)))
-                .thenThrow(new IllegalArgumentException(errorMsg));
+    @DisplayName("Should return bad request when logic error occurs (e.g., quota exceeded)")
+    void testAddActivityToPlan_BadRequest() throws Exception {
+        when(orderedQuantityService.createOrderedQuantity(any(CreateOrderedQuantityRequestDTO.class)))
+                .thenThrow(new IllegalStateException("Not enough quota"));
 
-        // Lakukan request PUT dan validasi respons error 400
-        mockMvc.perform(put("/api/ordered-activities/" + mockOqId + "/edit")
+        mockMvc.perform(post("/api/ordered-activities/create")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(validUpdateRequest)))
-                .andExpect(status().isBadRequest()) // Harapkan status 400
+                        .content(objectMapper.writeValueAsString(createOrderedQuantityRequest)))
+                .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value(errorMsg));
+                .andExpect(jsonPath("$.message").value(containsString("Not enough quota")));
+
+        verify(orderedQuantityService, times(1)).createOrderedQuantity(any());
     }
 
-    /**
-     * Tes skenario SUKSES (200 OK) untuk endpoint DELETE /{id}/delete.
-     */
     @Test
-    public void testDeleteActivity_Success_200() throws Exception {
-        // Service berhasil
-        // Atur mock service untuk berhasil saat dipanggil
-        when(orderedQuantityService.deleteOrderedQuantity(mockOqId))
-                .thenReturn(new PlanDetailResponseDTO());
+    @DisplayName("Should handle exception when creating ordered quantity")
+    void testAddActivityToPlan_Exception() {
+        when(orderedQuantityService.createOrderedQuantity(any(CreateOrderedQuantityRequestDTO.class)))
+                .thenThrow(new RuntimeException("Database error"));
 
-        // Lakukan request DELETE dan validasi respons
-        mockMvc.perform(delete("/api/ordered-activities/" + mockOqId + "/delete"))
-                .andExpect(status().isOk()) // Harapkan status 200 OK
+        // Menggunakan assertThrows karena Controller tidak menangkap RuntimeException
+        assertThrows(Exception.class, () -> {
+            mockMvc.perform(post("/api/ordered-activities/create")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(createOrderedQuantityRequest)));
+        });
+
+        verify(orderedQuantityService, times(1)).createOrderedQuantity(any());
+    }
+
+    // ==================== UPDATE ORDERED QUANTITY TESTS ====================
+
+    @Test
+    @DisplayName("Should update ordered quantity successfully")
+    void testUpdateActivityInPlan_Success() throws Exception {
+        when(orderedQuantityService.updateOrderedQuantity(eq(mockId), any(UpdateOrderedQuantityRequestDTO.class)))
+                .thenReturn(planDetailResponseDTO);
+
+        mockMvc.perform(put("/api/ordered-activities/{id}/edit", mockId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updateOrderedQuantityRequest)))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value(200))
-                .andExpect(jsonPath("$.message").value("Activity removed from plan successfully"));
+                .andExpect(jsonPath("$.message").value("Ordered activity updated successfully"))
+                .andExpect(jsonPath("$.data").exists());
+
+        verify(orderedQuantityService, times(1)).updateOrderedQuantity(eq(mockId), any());
     }
 
-    /**
-     * Tes skenario GAGAL (404 Not Found) untuk endpoint DELETE /{id}/delete.
-     * Ini terjadi jika OQ ID tidak ditemukan (service melempar NoSuchElementException).
-     */
     @Test
-    public void testDeleteActivity_Fail_NotFound_404() throws Exception {
-        // Service melempar NoSuchElementException
-        String errorMsg = "Ordered Quantity not found";
-        // Atur mock service untuk melempar error
-        when(orderedQuantityService.deleteOrderedQuantity(mockOqId))
-                .thenThrow(new NoSuchElementException(errorMsg));
+    @DisplayName("Should return not found when OrderedQuantity does not exist during update")
+    void testUpdateActivityInPlan_NotFound() throws Exception {
+        when(orderedQuantityService.updateOrderedQuantity(eq(mockId), any(UpdateOrderedQuantityRequestDTO.class)))
+                .thenThrow(new NoSuchElementException("Ordered Quantity ID not found"));
 
-        // Lakukan request DELETE dan validasi respons error 404
-        mockMvc.perform(delete("/api/ordered-activities/" + mockOqId + "/delete"))
-                .andExpect(status().isNotFound()) // Harapkan status 404
+        mockMvc.perform(put("/api/ordered-activities/{id}/edit", mockId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updateOrderedQuantityRequest)))
+                .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.message").value(errorMsg));
+                .andExpect(jsonPath("$.message").value(containsString("Ordered Quantity ID not found")));
+
+        verify(orderedQuantityService, times(1)).updateOrderedQuantity(eq(mockId), any());
     }
 
-    /**
-     * Tes skenario GAGAL (400 Bad Request) untuk endpoint DELETE /{id}/delete.
-     * Ini terjadi jika service melempar error logika (misal: package sudah "Processed").
-     */
     @Test
-    public void testDeleteActivity_Fail_BadRequest_400() throws Exception {
-        // Service melempar IllegalStateException (misal: package sudah "Processed")
-        String errorMsg = "Hanya dapat menghapus dari package berstatus 'Pending'.";
-        // Atur mock service untuk melempar error
-        when(orderedQuantityService.deleteOrderedQuantity(mockOqId))
-                .thenThrow(new IllegalStateException(errorMsg));
+    @DisplayName("Should return bad request when update logic fails")
+    void testUpdateActivityInPlan_BadRequest() throws Exception {
+        when(orderedQuantityService.updateOrderedQuantity(eq(mockId), any(UpdateOrderedQuantityRequestDTO.class)))
+                .thenThrow(new IllegalArgumentException("Invalid quota"));
 
-        // Lakukan request DELETE dan validasi respons error 400
-        mockMvc.perform(delete("/api/ordered-activities/" + mockOqId + "/delete"))
-                .andExpect(status().isBadRequest()) // Harapkan status 400
+        mockMvc.perform(put("/api/ordered-activities/{id}/edit", mockId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updateOrderedQuantityRequest)))
+                .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value(errorMsg));
+                .andExpect(jsonPath("$.message").value(containsString("Invalid quota")));
+
+        verify(orderedQuantityService, times(1)).updateOrderedQuantity(eq(mockId), any());
+    }
+
+    @Test
+    @DisplayName("Should handle exception when updating ordered quantity")
+    void testUpdateActivityInPlan_Exception() {
+        when(orderedQuantityService.updateOrderedQuantity(eq(mockId), any(UpdateOrderedQuantityRequestDTO.class)))
+                .thenThrow(new RuntimeException("Database error"));
+
+        // Menggunakan assertThrows karena Controller tidak menangkap RuntimeException
+        assertThrows(Exception.class, () -> {
+            mockMvc.perform(put("/api/ordered-activities/{id}/edit", mockId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(updateOrderedQuantityRequest)));
+        });
+
+        verify(orderedQuantityService, times(1)).updateOrderedQuantity(eq(mockId), any());
+    }
+
+    // ==================== DELETE ORDERED QUANTITY TESTS ====================
+
+    @Test
+    @DisplayName("Should delete ordered quantity successfully")
+    void testDeleteOrderedQuantity_Success() throws Exception {
+        when(orderedQuantityService.deleteOrderedQuantity(mockId))
+                .thenReturn(planDetailResponseDTO);
+
+        mockMvc.perform(delete("/api/ordered-activities/{id}/delete", mockId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value(200))
+                .andExpect(jsonPath("$.message").value("Activity removed from plan successfully"))
+                .andExpect(jsonPath("$.data").exists());
+
+        verify(orderedQuantityService, times(1)).deleteOrderedQuantity(mockId);
+    }
+
+    @Test
+    @DisplayName("Should return not found when deleting non-existent ordered quantity")
+    void testDeleteOrderedQuantity_NotFound() throws Exception {
+        when(orderedQuantityService.deleteOrderedQuantity(mockId))
+                .thenThrow(new NoSuchElementException("ID not found"));
+
+        mockMvc.perform(delete("/api/ordered-activities/{id}/delete", mockId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.message").value(containsString("ID not found")));
+
+        verify(orderedQuantityService, times(1)).deleteOrderedQuantity(mockId);
+    }
+
+    @Test
+    @DisplayName("Should return bad request when deletion is not allowed")
+    void testDeleteOrderedQuantity_NotAllowed() throws Exception {
+        when(orderedQuantityService.deleteOrderedQuantity(mockId))
+                .thenThrow(new IllegalStateException("Cannot delete processed activity"));
+
+        mockMvc.perform(delete("/api/ordered-activities/{id}/delete", mockId))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(containsString("Cannot delete processed activity")));
+
+        verify(orderedQuantityService, times(1)).deleteOrderedQuantity(mockId);
+    }
+
+    @Test
+    @DisplayName("Should handle exception when deleting ordered quantity")
+    void testDeleteOrderedQuantity_Exception() {
+        when(orderedQuantityService.deleteOrderedQuantity(mockId))
+                .thenThrow(new RuntimeException("Database error"));
+
+        // Menggunakan assertThrows karena Controller tidak menangkap RuntimeException
+        assertThrows(Exception.class, () -> {
+            mockMvc.perform(delete("/api/ordered-activities/{id}/delete", mockId));
+        });
+
+        verify(orderedQuantityService, times(1)).deleteOrderedQuantity(mockId);
     }
 }

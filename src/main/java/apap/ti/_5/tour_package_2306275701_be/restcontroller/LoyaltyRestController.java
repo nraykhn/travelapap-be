@@ -5,6 +5,8 @@ import apap.ti._5.tour_package_2306275701_be.restdto.request.*;
 import apap.ti._5.tour_package_2306275701_be.restdto.response.BaseResponseDTO;
 import apap.ti._5.tour_package_2306275701_be.restservice.LoyaltyService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -18,7 +20,9 @@ import java.util.UUID;
 public class LoyaltyRestController {
 
     private final LoyaltyService loyaltyService;
-    private static final String API_KEY = "SECRET-BILL-KEY"; // Mock API Key
+    // private static final String API_KEY = "SECRET-BILL-KEY"; 
+    @Value("${tour-package-be.app.apiKey}") 
+    private String internalApiKey;// Mock API Key
 
     // --- CUSTOMER FEATURES ---
 
@@ -73,19 +77,45 @@ public class LoyaltyRestController {
         return ResponseEntity.ok(new BaseResponseDTO<>(200, "Points Added (Debug)", new Date(), null));
     }
 
+    // @PostMapping("/internal/add-points")
+    // public ResponseEntity<?> addPoints(@RequestHeader("X-API-KEY") String key, @RequestBody AddPointsRequestDTO request) {
+    //     if (!API_KEY.equals(key)) return ResponseEntity.status(403).body("Invalid API Key");
+        
+    //     loyaltyService.addPoints(request.getCustomerId(), request.getPoints());
+    //     return ResponseEntity.ok(new BaseResponseDTO<>(200, "Points Added", new Date(), null));
+    // }
     @PostMapping("/internal/add-points")
-    public ResponseEntity<?> addPoints(@RequestHeader("X-API-KEY") String key, @RequestBody AddPointsRequestDTO request) {
-        if (!API_KEY.equals(key)) return ResponseEntity.status(403).body("Invalid API Key");
+    public ResponseEntity<?> addPointsInternal(
+            @RequestHeader("X-API-KEY") String apiKey, 
+            @RequestBody AddPointsRequestDTO request
+    ) {
+        if (!internalApiKey.equals(apiKey)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Invalid API Key");
+        }
         
         loyaltyService.addPoints(request.getCustomerId(), request.getPoints());
         return ResponseEntity.ok(new BaseResponseDTO<>(200, "Points Added", new Date(), null));
     }
 
+    // @PostMapping("/internal/use-coupon")
+    // public ResponseEntity<?> useCoupon(@RequestHeader("X-API-KEY") String key, @RequestBody UseCouponRequestDTO request) {
+    //     if (!API_KEY.equals(key)) return ResponseEntity.status(403).body("Invalid API Key");
+
+    //     Integer discount = loyaltyService.useCoupon(request.getCustomerId(), request.getCode());
+    //     return ResponseEntity.ok(new BaseResponseDTO<>(200, "Success", new Date(), discount));
+    // }
+
     @PostMapping("/internal/use-coupon")
-    public ResponseEntity<?> useCoupon(@RequestHeader("X-API-KEY") String key, @RequestBody UseCouponRequestDTO request) {
-        if (!API_KEY.equals(key)) return ResponseEntity.status(403).body("Invalid API Key");
+    public ResponseEntity<Integer> useCouponInternal(
+            @RequestHeader("X-API-KEY") String apiKey, 
+            @RequestBody UseCouponRequestDTO request
+    ) {
+        if (!internalApiKey.equals(apiKey)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(0);
+        }
 
         Integer discount = loyaltyService.useCoupon(request.getCustomerId(), request.getCode());
-        return ResponseEntity.ok(new BaseResponseDTO<>(200, "Success", new Date(), discount));
+        // Mengembalikan direct integer sesuai request spec
+        return ResponseEntity.ok(discount);
     }
 }
