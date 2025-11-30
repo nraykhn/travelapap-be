@@ -8,8 +8,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 @Configuration
 public class CorsConfig {
-    // @Value("${CORS_ALLOWED_ORIGINS}")
-    // private String allowedOrigins;
+    @Value("${CORS_ALLOWED_ORIGINS}")
+    private String allowedOrigins;
 
     @Bean
     public WebMvcConfigurer corsConfigurer() {
@@ -17,13 +17,13 @@ public class CorsConfig {
             
             @Override
             public void addCorsMappings(CorsRegistry registry) {
-                // String[] origins = allowedOrigins.split(",");
+                String[] origins = allowedOrigins.split(",");
                 registry
                     .addMapping("/**")
-                    // .allowedOrigins(origins)
-                    .allowedOrigins(
-                                "http://localhost:8080", "http://localhost:5174", "http://localhost:5175"
-                    )
+                    .allowedOrigins(origins)
+                    // .allowedOrigins(
+                    //             "http://localhost:8080", "http://localhost:5173", "http://localhost:5176"
+                    // )
                     .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                     .allowedHeaders("*")
                     .allowCredentials(true)

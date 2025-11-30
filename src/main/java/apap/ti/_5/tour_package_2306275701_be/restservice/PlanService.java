@@ -1,5 +1,6 @@
 package apap.ti._5.tour_package_2306275701_be.restservice;
 
+import java.util.List;
 import java.util.UUID;
 
 import apap.ti._5.tour_package_2306275701_be.restdto.request.CreatePlanRequestDTO;
@@ -41,4 +42,6 @@ public interface PlanService {
      * @param planId ID dari Plan yang akan dihapus.
      */
     void deletePlan(UUID planId);
+
+    // List<PlanResponseDTO> getAllPlansByPackageId(String packageId);
 }

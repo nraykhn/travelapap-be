@@ -12,4 +12,5 @@ import lombok.*;
 public class PurchaseCouponRequestDTO {
     private String customerId;
     private UUID couponId;
+    private String customerName;
 }

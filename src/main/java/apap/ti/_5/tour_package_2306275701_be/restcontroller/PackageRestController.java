@@ -31,6 +31,9 @@ public class PackageRestController {
     // Service yang menangani logika bisnis untuk Package
     private final PackageService packageService;
 
+
+    // private static final String BILLING_SERVICE_API_KEY = "SECRET-BILLING-KEY-123";
+
     /**
      * Endpoint GET untuk mengambil daftar semua package.
      * URL: /api/package
@@ -165,5 +168,18 @@ public class PackageRestController {
                     400, e.getMessage(), new Date(), null
             ));
         }
+    }
+
+    @PutMapping("/internal/{id}/payment-confirmed")
+    public ResponseEntity<BaseResponseDTO<PackageResponseDTO>> confirmPayment(
+            @PathVariable String id
+    ) {
+        // Panggil service
+        var confirmedPackage = packageService.confirmPayment(id);
+        
+        // Return response standard
+        return ResponseEntity.ok(new BaseResponseDTO<>(
+                200, "Payment Confirmed via Billing Service", new Date(), confirmedPackage
+        ));
     }
 }

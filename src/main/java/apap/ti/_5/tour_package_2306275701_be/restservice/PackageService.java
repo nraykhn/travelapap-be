@@ -54,4 +54,6 @@ public interface PackageService {
      * @return Sebuah {PackageResponseDTO} dari package yang telah diproses.
      */
     PackageResponseDTO processPackage(String id);
+
+    PackageResponseDTO confirmPayment(String packageId);
 }

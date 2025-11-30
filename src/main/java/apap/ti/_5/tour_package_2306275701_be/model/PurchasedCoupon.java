@@ -16,20 +16,21 @@ import java.util.UUID;
 public class PurchasedCoupon {
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
-    private UUID id;
-
+    private UUID id; // UUID
+ 
     @Column(nullable = false, unique = true)
-    private String code; // Unique Code
+    private String code; // String
 
     @Column(nullable = false)
-    private String customerId;
+    private UUID customerId; // Harusnya UUID dari Customer
 
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "coupon_id", nullable = false)
-    private Coupon coupon;
+    private Coupon coupon; // Ini saya ga tau ada atau ga 
 
     @CreationTimestamp
-    private LocalDateTime purchasedDate;
+    @Column(updatable = false)
+    private LocalDateTime purchasedDate; // LocalDateTime
 
-    private LocalDateTime usedDate; // Nullable (jika belum dipakai)
+    private LocalDateTime usedDate; // LocalDateTime
 }

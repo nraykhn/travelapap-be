@@ -10,9 +10,17 @@ import apap.ti._5.tour_package_2306275701_be.repository.PlanRepository;
 import apap.ti._5.tour_package_2306275701_be.restdto.request.CreateOrderedQuantityRequestDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.request.UpdateOrderedQuantityRequestDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.response.PlanDetailResponseDTO;
+import apap.ti._5.tour_package_2306275701_be.security.jwt.JwtUtils;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.security.core.Authentication;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
@@ -31,10 +39,47 @@ public class OrderedQuantityServiceImpl implements OrderedQuantityService {
     private final OrderedQuantityRepository orderedQuantityRepository;
     private final PlanRepository planRepository;
     private final ActivityRepository activityRepository;
-    
+    private final JwtUtils jwtUtils;
     // Service lain untuk mengambil DTO Plan
     private final PlanService planService;
 
+    private String getCurrentUserStringId() {
+        ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        if (attributes != null) {
+            HttpServletRequest request = attributes.getRequest();
+            String authHeader = request.getHeader("Authorization");
+            if (authHeader != null && authHeader.startsWith("Bearer ")) {
+                return jwtUtils.getIdFromJwtToken(authHeader.substring(7));
+            }
+        }
+        return null;
+    }
+
+    private String getCurrentUserRole() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth.getAuthorities().stream()
+                .findFirst().map(GrantedAuthority::getAuthority).orElse("");
+    }
+
+    private boolean canModifyPackage(Package pkg) {
+        String currentUserId = getCurrentUserStringId();
+        String currentUserRole = getCurrentUserRole();
+
+        // 1. Admin & Vendor: Boleh modify semua
+        if ("Superadmin".equalsIgnoreCase(currentUserRole) || 
+            "Tour Package Vendor".equalsIgnoreCase(currentUserRole)) {
+            return true;
+        }
+
+        // 2. Customer: Hanya boleh modify punya sendiri
+        if ("Customer".equalsIgnoreCase(currentUserRole)) {
+            if (currentUserId == null) return false;
+            // Gunakan trim dan ignoreCase untuk keamanan ID
+            return pkg.getUserId().trim().equalsIgnoreCase(currentUserId.trim());
+        }
+  
+        return false;
+    }
     /**
      * Membuat OrderedQuantity baru (menambahkan aktivitas ke plan).
      * Validasi:
@@ -56,9 +101,17 @@ public class OrderedQuantityServiceImpl implements OrderedQuantityService {
         
         Package pkg = plan.getPackageEntity();
 
+        if (!canModifyPackage(pkg)) {
+            throw new SecurityException("Anda tidak memiliki izin untuk menambahkan aktivitas ke paket ini.");
+        }
+
         // 2. Validasi status package
         if (!"Pending".equalsIgnoreCase(pkg.getStatus())) {
             throw new IllegalStateException("Hanya package dengan status 'Pending' yang dapat ditambah activity.");
+        }
+
+        if (Boolean.TRUE.equals(activity.getIsDeleted())) { 
+            throw new IllegalArgumentException("Activity yang dipilih sudah tidak aktif (Deleted).");
         }
 
         // 3. Validasi OQ vs Kapasitas Activity (Aturan 2)
@@ -67,6 +120,10 @@ public class OrderedQuantityServiceImpl implements OrderedQuantityService {
                 + ") melebihi kapasitas Activity (" + activity.getCapacity() + ")");
         }
 
+        if (request.getOrderedQuota() <= 0) {
+             throw new IllegalArgumentException("Ordered Quantity harus lebih besar dari 0.");
+        }
+        
         // 4. Validasi OQ Plan vs Kuota Package (Aturan 1)
         List<OrderedQuantity> existingOrders = orderedQuantityRepository.findByPlanIdAndIsDeletedFalse(plan.getId());
         
@@ -136,6 +193,10 @@ public class OrderedQuantityServiceImpl implements OrderedQuantityService {
                 .orElseThrow(() -> new NoSuchElementException("Activity not found"));
         Package pkg = plan.getPackageEntity();
 
+        if (!canModifyPackage(pkg)) {
+            throw new SecurityException("Anda tidak memiliki izin untuk mengubah aktivitas di paket ini.");
+        }
+
         // 2. Validasi status package
         if (!"Pending".equalsIgnoreCase(pkg.getStatus())) {
             throw new IllegalStateException("Hanya package dengan status 'Pending' yang dapat diubah.");
@@ -143,6 +204,10 @@ public class OrderedQuantityServiceImpl implements OrderedQuantityService {
 
         int kuotaBaru = request.getOrderedQuota();
         int kuotaLama = order.getOrderedQuota();
+
+        if (kuotaBaru <= 0) {
+             throw new IllegalArgumentException("Ordered Quantity harus lebih besar dari 0.");
+        }
 
         // 3. Validasi OQ vs Kapasitas Activity (Aturan 2)
         if (kuotaBaru > activity.getCapacity()) {
@@ -198,6 +263,11 @@ public class OrderedQuantityServiceImpl implements OrderedQuantityService {
                 .orElseThrow(() -> new NoSuchElementException("Plan not found"));
         
         Package pkg = plan.getPackageEntity();
+
+        if (!canModifyPackage(pkg)) {
+            throw new SecurityException("Anda tidak memiliki izin untuk menghapus aktivitas di paket ini.");
+        }
+        
         if (!"Pending".equalsIgnoreCase(pkg.getStatus())) {
             throw new IllegalStateException("Hanya dapat menghapus dari package berstatus 'Pending'.");
         }

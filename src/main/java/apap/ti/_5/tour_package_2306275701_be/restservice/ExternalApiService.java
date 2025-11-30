@@ -1,8 +1,13 @@
 package apap.ti._5.tour_package_2306275701_be.restservice;
 
 import apap.ti._5.tour_package_2306275701_be.restdto.response.BaseResponseDTO;
+import apap.ti._5.tour_package_2306275701_be.restdto.external.MinEndUserResponseDTO;
 import apap.ti._5.tour_package_2306275701_be.restdto.external.UserProfileDTO;
 import jakarta.servlet.http.HttpServletRequest;
+
+import java.util.ArrayList;
+import java.util.List;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
@@ -41,9 +46,9 @@ public class ExternalApiService {
         return headers;
     }
 
+    // Method untuk mendapatkan profil user dari service eksternal (hanya admin yang dapat akses)
     public UserProfileDTO getUserProfile(String userId) {
         try {
-            // Asumsi endpoint teman: /api/user/{id}
             String url = profileServiceUrl + "/api/user/" + userId;
             HttpEntity<?> entity = new HttpEntity<>(createHeaders());
 
@@ -64,4 +69,38 @@ public class ExternalApiService {
             return null; 
         }
     }
+
+    public List<String> getAdminAndVendorIds() {
+        List<String> trustedIds = new ArrayList<>();
+        try {
+            HttpEntity<?> entity = new HttpEntity<>(createHeaders());
+            
+            // 1. Ambil List Superadmin
+            String urlAdmin = profileServiceUrl + "/api/user/minimum?role=Superadmin";
+            ResponseEntity<BaseResponseDTO<List<MinEndUserResponseDTO>>> responseAdmin = restTemplate.exchange(
+                urlAdmin, HttpMethod.GET, entity, 
+                new ParameterizedTypeReference<BaseResponseDTO<List<MinEndUserResponseDTO>>>() {}
+            );
+            
+            if (responseAdmin.getBody() != null && responseAdmin.getBody().getData() != null) {
+                responseAdmin.getBody().getData().forEach(user -> trustedIds.add(user.getId()));
+            }
+
+            // 2. Ambil List Tour Package Vendor
+            String urlVendor = profileServiceUrl + "/api/user/minimum?role=Tour Package Vendor";
+            ResponseEntity<BaseResponseDTO<List<MinEndUserResponseDTO>>> responseVendor = restTemplate.exchange(
+                urlVendor, HttpMethod.GET, entity, 
+                new ParameterizedTypeReference<BaseResponseDTO<List<MinEndUserResponseDTO>>>() {}
+            );
+
+            if (responseVendor.getBody() != null && responseVendor.getBody().getData() != null) {
+                responseVendor.getBody().getData().forEach(user -> trustedIds.add(user.getId()));
+            }
+
+        } catch (Exception e) {
+            System.err.println("Gagal mengambil list Admin/Vendor IDs: " + e.getMessage());
+        }
+        return trustedIds;
+    }
+
 }

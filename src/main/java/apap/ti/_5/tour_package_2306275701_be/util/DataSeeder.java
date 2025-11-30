@@ -12,6 +12,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Arrays;
 import java.util.Random;
+import java.util.UUID;
 
 @Component
 public class DataSeeder {
@@ -104,13 +105,14 @@ public class DataSeeder {
         }
 
         Faker faker = new Faker();
-
+        String dummyVendorId = UUID.randomUUID().toString();
         // DATA YANG DIJAMIN COCOK UNTUK TESTING
         String flightStartLoc = "DKI Jakarta";
         String flightEndLoc = "Bali";
         String flightAirlineName = "Garuda Indonesia";
         String flightAirlineCode = "GA";
         Activity guaranteedFlight = Activity.builder()
+                .userId(dummyVendorId)
                 .activityName(String.format("%s (%s to %s)", flightAirlineName, flightStartLoc, flightEndLoc))
                 .activityItem(String.format("%s-737 (Seeder)", flightAirlineCode))
                 .capacity(50)
@@ -125,6 +127,7 @@ public class DataSeeder {
         activityRepository.save(guaranteedFlight);
 
         Activity guaranteedHotel = Activity.builder()
+                .userId(dummyVendorId)
                 .activityName("Hotel Bintang Lima (Seeder)")
                 .activityItem("Deluxe Room")
                 .capacity(50)
@@ -139,6 +142,7 @@ public class DataSeeder {
         activityRepository.save(guaranteedHotel);
 
         Activity guaranteedCar = Activity.builder()
+                .userId(dummyVendorId)
                 .activityName("Rental Mobil Bali (Seeder)")
                 .activityItem("Toyota Avanza")
                 .capacity(50)
@@ -197,6 +201,7 @@ public class DataSeeder {
                 }
 
                 Activity randomActivity = Activity.builder()
+                        .userId(UUID.randomUUID().toString())
                         .activityName(activityName)
                         .activityItem(activityItem)
                         .capacity(faker.number().numberBetween(10, 100))

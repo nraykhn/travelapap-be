@@ -14,11 +14,11 @@ import java.util.UUID;
 public class LoyaltyPoints {
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
-    private UUID id;
+    private UUID id; // Ini saya gatau harusnya ada atau ga
 
     @Column(nullable = false, unique = true)
-    private String customerId; // UUID Customer dari Profile Service
+    private UUID customerId; // Harusnya UUID
 
     @Column(nullable = false)
-    private Integer points;
+    private Integer points; // Int  
 }

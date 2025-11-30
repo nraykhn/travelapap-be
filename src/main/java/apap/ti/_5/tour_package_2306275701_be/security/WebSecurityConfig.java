@@ -3,6 +3,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
@@ -24,10 +25,15 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import apap.ti._5.tour_package_2306275701_be.security.jwt.JwtTokenFilter;
 
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.List;
 
 @Configuration
 @EnableWebSecurity
@@ -36,8 +42,15 @@ public class WebSecurityConfig {
     @Autowired @Lazy
     private UserDetailsService userDetailsService;
 
+    // Tambahkan Default Value agar tidak error saat start jika lupa set di properties
+    @Value("${CORS_ALLOWED_ORIGINS}")
+    private String allowedOrigins;
+
     @Autowired
     private JwtTokenFilter jwtTokenFilter;
+
+    @Autowired
+    private ApiKeyFilter apiKeyFilter;
 
     // ===================== JWT API SECURITY =====================
     @Bean
@@ -46,41 +59,72 @@ public class WebSecurityConfig {
         http.securityMatcher("/api/**")
             .cors(Customizer.withDefaults())
             .csrf(csrf -> csrf.disable())
+            .addFilterBefore(apiKeyFilter, UsernamePasswordAuthenticationFilter.class)
             .authorizeHttpRequests(requests -> requests
-                .requestMatchers(HttpMethod.GET, "/api").permitAll()
+                // 1. PUBLIC ENDPOINTS
+                // HANYA Root /api yang permitAll, JANGAN /api/**
+                .requestMatchers(HttpMethod.GET, "/api").permitAll() 
                 .requestMatchers("/api/auth/**").permitAll()
+                .requestMatchers("/api/locations/**").permitAll()
                 .requestMatchers("/api/user/create").permitAll()
                 .requestMatchers("/api/vendor/create").permitAll()
+                
+                // 2. INTERNAL / SYSTEM SERVICE
+                .requestMatchers(HttpMethod.POST, "/api/loyalty/points/add").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/loyalty/coupon/use").permitAll()
+
+                // 3. USER & CUSTOMER
                 .requestMatchers("/api/user").hasAuthority("Superadmin") 
                 .requestMatchers("/api/user/customer").hasAnyAuthority(
-                    "Superadmin",
-                    "Accomodation Owner",
-                    "Flight Airline",
-                    "Insurance Provider",
-                    "Tour Package Vendor",
-                    "Rental Vendor"
+                    "Superadmin", "Accomodation Owner", "Flight Airline", 
+                    "Insurance Provider", "Tour Package Vendor", "Rental Vendor"
                 )
-                .requestMatchers(HttpMethod.PUT, "/api/package/*/process").hasAuthority("Customer")
 
-                // 3. CRUD Package & View (Superadmin, Customer, Tour Package Vendor)
-                // Backlog: Get All, Detail, Create, Update, Delete -> Boleh diakses 3 role ini.
-                // (Logika kepemilikan data/RBAC detail ditangani di Service Layer)
+                // 4. ACTIVITY (Urutan Penting: Detail dulu, baru List)
+                // Detail (ID) -> Restricted
+                .requestMatchers(HttpMethod.GET, "/api/activity/**").hasAnyAuthority(
+                    "Superadmin", "Tour Package Vendor", "Flight Airline", 
+                    "Accomodation Owner", "Rental Vendor", "Customer"
+                )
+                // List (All) -> Public for Authenticated Users
+                .requestMatchers(HttpMethod.GET, "/api/activity").hasAnyAuthority(
+                    "Superadmin", "Tour Package Vendor", "Flight Airline", 
+                    "Accomodation Owner", "Rental Vendor", "Customer"
+                )
+                // Write -> Restricted
+                .requestMatchers(HttpMethod.POST, "/api/activity/create").hasAnyAuthority("Superadmin", "Tour Package Vendor", "Flight Airline", "Accomodation Owner", "Rental Vendor")
+                .requestMatchers(HttpMethod.PUT, "/api/activity/*/edit").hasAnyAuthority("Superadmin", "Tour Package Vendor", "Flight Airline", "Accomodation Owner", "Rental Vendor")
+                .requestMatchers(HttpMethod.DELETE, "/api/activity/*/delete").hasAnyAuthority("Superadmin", "Tour Package Vendor", "Flight Airline", "Accomodation Owner", "Rental Vendor")
+
+                // 5. PACKAGE
+                .requestMatchers(HttpMethod.PUT, "/api/package/*/process").hasAuthority("Customer")
                 .requestMatchers(HttpMethod.GET, "/api/package/**").hasAnyAuthority("Superadmin", "Customer", "Tour Package Vendor")
                 .requestMatchers(HttpMethod.POST, "/api/package/create").hasAnyAuthority("Superadmin", "Customer", "Tour Package Vendor")
                 .requestMatchers(HttpMethod.PUT, "/api/package/*/edit").hasAnyAuthority("Superadmin", "Customer", "Tour Package Vendor")
                 .requestMatchers(HttpMethod.DELETE, "/api/package/*/delete").hasAnyAuthority("Superadmin", "Customer", "Tour Package Vendor") 
-                // .requestMatchers("/api/user/delete/**").hasAuthority("Admin") 
-                // .requestMatchers("/api/user/**").hasAnyAuthority("Admin", "User")
-                // .requestMatchers("/api/posts/**").hasAnyAuthority("Admin", "User")
-                .requestMatchers(HttpMethod.GET, "/api/plan/**").hasAnyAuthority("Superadmin", "Customer", "Tour Package Vendor")
-                .requestMatchers(HttpMethod.GET, "/api/package/*/plan").hasAnyAuthority("Superadmin", "Customer", "Tour Package Vendor")
-                .requestMatchers(HttpMethod.POST, "/api/package/*/plan/create").hasAnyAuthority("Superadmin", "Customer", "Tour Package Vendor")
-                .requestMatchers(HttpMethod.PUT, "/api/plan/*/edit").hasAnyAuthority("Superadmin", "Tour Package Vendor")
-                .requestMatchers(HttpMethod.DELETE, "/api/plan/*/delete").hasAnyAuthority("Superadmin", "Tour Package Vendor")
-                .requestMatchers("/api/activity/**").permitAll()
+
+                // 6. PLAN (Public/Shared Logic handled in Service usually, or permitAll for sub-resources)
+                .requestMatchers(HttpMethod.GET, "/api/plan/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/package/*/plan").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/package/*/plan/create").permitAll()
+                .requestMatchers(HttpMethod.PUT, "/api/plan/*/edit").permitAll()
+                .requestMatchers(HttpMethod.DELETE, "/api/plan/*/delete").permitAll()
+                
+                // 7. LOYALTY
+                .requestMatchers(HttpMethod.GET, "/api/loyalty/coupons").hasAnyAuthority("Superadmin", "Customer")
+                .requestMatchers(HttpMethod.GET, "/api/loyalty/my-coupons").hasAuthority("Customer")
+                .requestMatchers(HttpMethod.GET, "/api/loyalty/points").hasAuthority("Customer")
+                .requestMatchers(HttpMethod.POST, "/api/loyalty/coupons/create").hasAuthority("Superadmin")
+                .requestMatchers(HttpMethod.PUT, "/api/loyalty/coupons/*/edit").hasAuthority("Superadmin")
+                .requestMatchers(HttpMethod.POST, "/api/loyalty/purchase").hasAuthority("Customer")
+                .requestMatchers(HttpMethod.POST, "/api/loyalty/points/add").permitAll()
+
+                // 8. STATISTICS & OTHERS
+                .requestMatchers("/api/statistics/**").hasAnyAuthority("Superadmin", "Tour Package Vendor")
                 .requestMatchers("/api/ordered-activities/**").permitAll()
-                .requestMatchers("/api/loyalty/**").permitAll()
-                .requestMatchers("/api/statistics/**").permitAll()
+                .requestMatchers("/api/package/internal/**").permitAll()
+                
+                // 9. DEFAULT DENY
                 .anyRequest().authenticated()
             )
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -101,7 +145,7 @@ public class WebSecurityConfig {
         return http.build();
     }
 
-    // ===================== WEB SECURITY (untuk /login, /css, dll) =====================
+    // ===================== WEB SECURITY (Login Form, CSS, JS) =====================
     @Bean
     @Order(2)
     public SecurityFilterChain webFilterChain(HttpSecurity http) throws Exception {
@@ -130,7 +174,7 @@ public class WebSecurityConfig {
         return http.build();
     }
 
-    // ===================== AUTH MANAGER & PASSWORD ENCODER =====================
+    // ===================== AUTH MANAGER & ENCODER =====================
     @Bean
     public AuthenticationManager authenticationManager(AuthenticationConfiguration authConfig) throws Exception {
         return authConfig.getAuthenticationManager();

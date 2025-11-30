@@ -53,19 +53,25 @@ public class LoyaltyRestController {
 
     // --- ADMIN FEATURES ---
 
-    @PostMapping("/coupon")
+    @PostMapping("/coupons/create")
     public ResponseEntity<?> createCoupon(@RequestBody CreateCouponRequestDTO request) {
         var data = loyaltyService.createCoupon(request);
         return ResponseEntity.ok(new BaseResponseDTO<>(200, "Coupon Created", new Date(), data));
     }
 
-    @PutMapping("/coupon/{id}")
+    @PutMapping("/coupons/{id}/edit")
     public ResponseEntity<?> updateCoupon(@PathVariable UUID id, @RequestBody CreateCouponRequestDTO request) {
         var data = loyaltyService.updateCoupon(id, request);
         return ResponseEntity.ok(new BaseResponseDTO<>(200, "Coupon Updated", new Date(), data));
     }
 
     // --- SERVICE TO SERVICE (BILLING) ---
+
+    @PostMapping("/points/add")
+    public ResponseEntity<?> debugAddPoints(@RequestBody AddPointsRequestDTO request) {
+        loyaltyService.addPoints(request.getCustomerId(), request.getPoints());
+        return ResponseEntity.ok(new BaseResponseDTO<>(200, "Points Added (Debug)", new Date(), null));
+    }
 
     @PostMapping("/internal/add-points")
     public ResponseEntity<?> addPoints(@RequestHeader("X-API-KEY") String key, @RequestBody AddPointsRequestDTO request) {

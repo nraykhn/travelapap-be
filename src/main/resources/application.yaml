@@ -19,14 +19,19 @@ spring:
     hibernate:
       ddl-auto: create-drop
 
-# tour-package-be:
-#   app:
-#       jwtSecret: "${JWT_SECRET_KEY}"
-#       jwtExpirationMs: 86400000
+tour-package-be:
+  app:
+    jwtSecret: "${JWT_SECRET_KEY}"
+    jwtExpirationMs: 86400000
+    apiKey: "${apiKey}"
 
 vehicle-rental-be:
   app:
     jwtSecret: "${JWT_SECRET_KEY}"
     jwtExpirationMs: 86400000
+    apiKey: "${apiKey}"
+
 external:
     vehicle-rental-url: "http://localhost:8080"
+
+CORS_ALLOWED_ORIGINS: http://localhost:8080,http://localhost:5173,http://localhost:5176,http://localhost:5174,http://localhost:5177

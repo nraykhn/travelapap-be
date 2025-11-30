@@ -1,41 +1,28 @@
 package apap.ti._5.tour_package_2306275701_be.security.jwt;
- 
+
 import java.util.Date;
- 
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
- 
+
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
 import io.jsonwebtoken.security.SignatureException;
- 
+
 @Component
 public class JwtUtils {
     private static final Logger logger = LoggerFactory.getLogger(JwtUtils.class);
- 
+
     @Value("${vehicle-rental-be.app.jwtSecret}")
     private String jwtSecret;
- 
+
     @Value("${vehicle-rental-be.app.jwtExpirationMs}")
     private int jwtExpirationMs;
- 
-    public String generateJwtToken(String id, String username, String email, String name, String role) {
-        return Jwts.builder()
-            .subject(username)
-            .claim("id", id)
-            .claim("email", email)
-            .claim("name", name)
-            .claim("role", role)
-            .issuedAt(new Date())
-            .expiration(new Date((new Date()).getTime() + jwtExpirationMs))
-            .signWith(Keys.hmacShaKeyFor(jwtSecret.getBytes()))
-            .compact();
-    }
- 
+
     public String getUserNameFromJwtToken(String token){
         JwtParser jwtParser = Jwts.parser().verifyWith(Keys.hmacShaKeyFor(jwtSecret.getBytes())).build();
         Claims claims = jwtParser.parse(token).accept(Jws.CLAIMS).getPayload();
@@ -65,7 +52,7 @@ public class JwtUtils {
         Claims claims = jwtParser.parse(token).accept(Jws.CLAIMS).getPayload();
         return claims.get("role", String.class);
     }
- 
+
     public boolean validateJwtToken(String authToken){
         try{
             Jwts.parser().verifyWith(Keys.hmacShaKeyFor(jwtSecret.getBytes())).build().parse(authToken);

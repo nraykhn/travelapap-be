@@ -25,7 +25,7 @@ public class CreatePackageRequestDTO {
 
     private String packageName; // Nama dari paket yang akan dibuat
 
-    private String userId; // ID pengguna yang membuat paket
+    // private String userId; // ID pengguna yang membuat paket
 
     private Integer quota; // Jumlah kuota total untuk paket
 

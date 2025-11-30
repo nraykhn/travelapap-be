@@ -1,13 +1,14 @@
 package apap.ti._5.tour_package_2306275701_be.security.jwt;
 
 import java.io.IOException;
-import java.util.Collections;
-import java.util.List;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -19,40 +20,55 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 @Component
-public class JwtTokenFilter extends OncePerRequestFilter {
+public class JwtTokenFilter extends OncePerRequestFilter{
     @Autowired
     private JwtUtils jwtUtils;
 
+    @Autowired
+    private UserDetailsService userDetailService;
+
+    private static final Logger logger = LoggerFactory.getLogger(JwtTokenFilter.class);
+
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
-            throws ServletException, IOException {
-        try {
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException{
+        try{
             String jwt = parseJwt(request);
-            if (jwt != null && jwtUtils.validateJwtToken(jwt)) {
-                // Ambil data langsung dari Token
+            if(jwt != null && jwtUtils.validateJwtToken(jwt)){
                 String username = jwtUtils.getUserNameFromJwtToken(jwt);
-                String role = jwtUtils.getRoleFromJwtToken(jwt); // Pastikan JwtUtils temanmu punya method ini, atau ambil dari claim
+                String role = jwtUtils.getRoleFromJwtToken(jwt);
+                String userId = jwtUtils.getIdFromJwtToken(jwt);
 
-                // Buat Authority
-                SimpleGrantedAuthority authority = new SimpleGrantedAuthority(role);
-                List<SimpleGrantedAuthority> authorities = Collections.singletonList(authority);
-
-                // Set Authentication (Principal pakai username/ID)
-                UsernamePasswordAuthenticationToken authentication = 
-                        new UsernamePasswordAuthenticationToken(username, null, authorities);
+                // Load UserDetails dengan role dari JWT
+                UserDetails userDetails = userDetailService.loadUserByUsername(username);
                 
-                authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                SecurityContextHolder.getContext().setAuthentication(authentication);
+                // Create Authentication dengan authorities dari JWT role
+                UsernamePasswordAuthenticationToken authenticationToken = 
+                    new UsernamePasswordAuthenticationToken(
+                        userDetails, 
+                        null, 
+                        org.springframework.security.core.authority.AuthorityUtils.createAuthorityList(role)
+                    );
+                
+                // Set userId sebagai details untuk diakses di controller
+                java.util.Map<String, String> details = new java.util.HashMap<>();
+                details.put("userId", userId);
+                details.put("role", role);
+                authenticationToken.setDetails(details);
+
+                SecurityContextHolder.getContext().setAuthentication(authenticationToken);
             }
-        } catch (Exception e) {
+        }catch(Exception e){
             logger.error("Cannot set user authentication: {}", e);
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            return;
         }
         filterChain.doFilter(request, response);
     }
 
-    private String parseJwt(HttpServletRequest request) {
+    private String parseJwt(HttpServletRequest request){
         String headerAuth = request.getHeader("Authorization");
-        if (StringUtils.hasText(headerAuth) && headerAuth.startsWith("Bearer ")) {
+
+        if(StringUtils.hasText(headerAuth) && headerAuth.startsWith("Bearer ")){
             return headerAuth.substring(7);
         }
         return null;

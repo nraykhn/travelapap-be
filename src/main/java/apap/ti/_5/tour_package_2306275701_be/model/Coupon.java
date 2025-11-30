@@ -17,23 +17,24 @@ import java.util.UUID;
 public class Coupon {
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
-    private UUID id;
+    private UUID id; // UUID
 
     @Column(nullable = false)
-    private String name;
+    private String name; // String
 
     @Column(nullable = false)
-    private String description;
+    private String description; // String
 
     @Column(nullable = false)
-    private Integer points;
+    private Integer points; // Int
 
     @Column(nullable = false)
-    private Integer percentOff;
+    private Integer percentOff; // Int
 
     @CreationTimestamp
-    private LocalDateTime createdDate;
+    @Column(updatable = false)
+    private LocalDateTime createdDate; //LocalDateTime
 
     @UpdateTimestamp
-    private LocalDateTime updatedDate;
+    private LocalDateTime updatedDate; //LocalDateTime
 }
