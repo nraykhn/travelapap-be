@@ -59,7 +59,7 @@ public class PlanServiceImplTest {
     @Autowired
     private PlanService planService;
 
-    // --- Mock Semua Dependensi ---
+    // Mock Semua Dependensi 
     @MockBean private PlanRepository planRepository;
     @MockBean private PackageRepository packageRepository;
     @MockBean private OrderedQuantityRepository orderedQuantityRepository;
@@ -70,7 +70,7 @@ public class PlanServiceImplTest {
     @MockBean private ServletRequestAttributes servletRequestAttributes;
 
 
-    // --- Data Mock Global ---
+    // Data Mock Global 
     private Package mockPackagePending;
     private Package mockPackageProcessed;
     private Plan mockPlan;
@@ -97,7 +97,7 @@ public class PlanServiceImplTest {
         packageStart = LocalDateTime.now().plusDays(10);
         packageEnd = LocalDateTime.now().plusDays(20);
 
-        // --- SETUP SECURITY CONTEXT MOCK ---
+        //  SETUP SECURITY CONTEXT MOCK 
         Authentication auth = mock(Authentication.class);
         doReturn(List.of((GrantedAuthority) () -> "Customer")).when(auth).getAuthorities();
         
@@ -112,7 +112,7 @@ public class PlanServiceImplTest {
         when(jwtUtils.getIdFromJwtToken("mock-token")).thenReturn(TEST_CUSTOMER_ID);
         
         RequestContextHolder.setRequestAttributes(servletRequestAttributes);
-        // --- END SETUP SECURITY ---
+        //  END SETUP SECURITY 
 
 
         mockPackagePending = Package.builder()

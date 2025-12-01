@@ -24,7 +24,7 @@ public class LoyaltyRestController {
     @Value("${tour-package-be.app.apiKey}") 
     private String internalApiKey;// Mock API Key
 
-    // --- CUSTOMER FEATURES ---
+    //  CUSTOMER FEATURES 
 
     @GetMapping("/coupons")
     public ResponseEntity<?> getAllCoupons() {
@@ -55,7 +55,7 @@ public class LoyaltyRestController {
         }
     }
 
-    // --- ADMIN FEATURES ---
+    //  ADMIN FEATURES 
 
     @PostMapping("/coupons/create")
     public ResponseEntity<?> createCoupon(@RequestBody CreateCouponRequestDTO request) {
@@ -69,7 +69,7 @@ public class LoyaltyRestController {
         return ResponseEntity.ok(new BaseResponseDTO<>(200, "Coupon Updated", new Date(), data));
     }
 
-    // --- SERVICE TO SERVICE (BILLING) ---
+    //  SERVICE TO SERVICE (BILLING) 
 
     @PostMapping("/points/add")
     public ResponseEntity<?> debugAddPoints(@RequestBody AddPointsRequestDTO request) {
@@ -77,13 +77,6 @@ public class LoyaltyRestController {
         return ResponseEntity.ok(new BaseResponseDTO<>(200, "Points Added (Debug)", new Date(), null));
     }
 
-    // @PostMapping("/internal/add-points")
-    // public ResponseEntity<?> addPoints(@RequestHeader("X-API-KEY") String key, @RequestBody AddPointsRequestDTO request) {
-    //     if (!API_KEY.equals(key)) return ResponseEntity.status(403).body("Invalid API Key");
-        
-    //     loyaltyService.addPoints(request.getCustomerId(), request.getPoints());
-    //     return ResponseEntity.ok(new BaseResponseDTO<>(200, "Points Added", new Date(), null));
-    // }
     @PostMapping("/internal/add-points")
     public ResponseEntity<?> addPointsInternal(
             @RequestHeader("X-API-KEY") String apiKey, 
@@ -97,13 +90,6 @@ public class LoyaltyRestController {
         return ResponseEntity.ok(new BaseResponseDTO<>(200, "Points Added", new Date(), null));
     }
 
-    // @PostMapping("/internal/use-coupon")
-    // public ResponseEntity<?> useCoupon(@RequestHeader("X-API-KEY") String key, @RequestBody UseCouponRequestDTO request) {
-    //     if (!API_KEY.equals(key)) return ResponseEntity.status(403).body("Invalid API Key");
-
-    //     Integer discount = loyaltyService.useCoupon(request.getCustomerId(), request.getCode());
-    //     return ResponseEntity.ok(new BaseResponseDTO<>(200, "Success", new Date(), discount));
-    // }
 
     @PostMapping("/internal/use-coupon")
     public ResponseEntity<Integer> useCouponInternal(

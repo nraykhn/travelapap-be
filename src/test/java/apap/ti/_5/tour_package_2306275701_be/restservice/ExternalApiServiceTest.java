@@ -67,7 +67,6 @@ class ExternalApiServiceTest {
         when(httpServletRequest.getHeader("Authorization")).thenReturn(TEST_JWT_TOKEN);
     }
 
-    // ==================== createHeaders TEST ====================
     @Test
     @DisplayName("Helper: Should create headers containing Authorization Bearer token")
     void testCreateHeaders_IncludesToken() {
@@ -92,15 +91,10 @@ class ExternalApiServiceTest {
         assertEquals(TEST_JWT_TOKEN, headers.getFirst("Authorization"));
     }
 
-    // ==================== getUserProfile TESTS ====================
     @Test
     @DisplayName("Get Profile: Should return DTO with correct properties on success")
     void testGetUserProfile_Success() {
-        // Create mock UserProfileDTO
         UserProfileDTO mockProfile = new UserProfileDTO();
-        // You'll need to use setters or reflection to populate the DTO
-        // Assuming UserProfileDTO has setters (if not, you may need to use reflection)
-        // For this example, let's assume it has a constructor or builder
         
         BaseResponseDTO<UserProfileDTO> mockResponse = new BaseResponseDTO<>(
             200, "Success", null, mockProfile
@@ -116,7 +110,6 @@ class ExternalApiServiceTest {
         UserProfileDTO result = externalApiService.getUserProfile(TEST_USER_ID);
 
         assertNotNull(result);
-        // Add assertions based on actual DTO structure
     }
 
     @Test
@@ -134,20 +127,15 @@ class ExternalApiServiceTest {
         assertNull(result);
     }
 
-    // ==================== getAdminAndVendorIds TESTS ====================
     @Test
     @DisplayName("Get Admin/Vendor IDs: Should correctly aggregate IDs from multiple endpoints")
     void testGetAdminAndVendorIds_SuccessAggregation() {
-        // Create mock admin users
         List<MinEndUserResponseDTO> admins = new ArrayList<>();
         MinEndUserResponseDTO admin = new MinEndUserResponseDTO();
-        // Set admin ID using setter or reflection
         admins.add(admin);
 
-        // Create mock vendor users
         List<MinEndUserResponseDTO> vendors = new ArrayList<>();
         MinEndUserResponseDTO vendor = new MinEndUserResponseDTO();
-        // Set vendor ID using setter or reflection
         vendors.add(vendor);
 
         BaseResponseDTO<List<MinEndUserResponseDTO>> adminResponse = 
@@ -163,7 +151,6 @@ class ExternalApiServiceTest {
                 any(HttpEntity.class),
                 ArgumentMatchers.<ParameterizedTypeReference<BaseResponseDTO<List<MinEndUserResponseDTO>>>>any());
 
-        // Mock vendor endpoint
         doReturn(ResponseEntity.ok(vendorResponse))
             .when(restTemplate).exchange(
                 eq("http://mock-profile-service/api/user/minimum?role=Tour Package Vendor"),
@@ -174,10 +161,8 @@ class ExternalApiServiceTest {
         List<String> result = externalApiService.getAdminAndVendorIds();
 
         assertNotNull(result);
-        // Add more assertions based on your setup
     }
 
-    // ==================== createBill TESTS ====================
     @Test
     @DisplayName("Create Bill: Should send correct request to bill service")
     void testCreateBill_Success() {

@@ -21,7 +21,7 @@ import java.util.NoSuchElementException;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
-import static org.junit.jupiter.api.Assertions.assertThrows; // Tambahkan import ini
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -44,7 +44,6 @@ class OrderedQuantityRestControllerTest {
     @MockBean
     private OrderedQuantityService orderedQuantityService;
 
-    // Tambahkan MockBean untuk JwtUtils agar dependency injection terpenuhi
     @MockBean
     private JwtUtils jwtUtils;
 
@@ -59,21 +58,17 @@ class OrderedQuantityRestControllerTest {
         mockId = UUID.randomUUID();
         planId = UUID.randomUUID();
 
-        // Setup Mock Response
         planDetailResponseDTO = new PlanDetailResponseDTO();
 
-        // Setup Create Request
         createOrderedQuantityRequest = new CreateOrderedQuantityRequestDTO();
         createOrderedQuantityRequest.setPlanId(planId);
         createOrderedQuantityRequest.setActivityId("ACT-123");
         createOrderedQuantityRequest.setOrderedQuota(5);
 
-        // Setup Update Request
         updateOrderedQuantityRequest = new UpdateOrderedQuantityRequestDTO();
         updateOrderedQuantityRequest.setOrderedQuota(10);
     }
 
-    // ==================== CREATE ORDERED QUANTITY TESTS ====================
 
     @Test
     @DisplayName("Should create ordered quantity successfully")
@@ -96,7 +91,6 @@ class OrderedQuantityRestControllerTest {
     @DisplayName("Should return bad request when creating with validation error")
     void testAddActivityToPlan_ValidationError() throws Exception {
         CreateOrderedQuantityRequestDTO invalidRequest = new CreateOrderedQuantityRequestDTO();
-        // Field kosong untuk memicu @Valid error
 
         mockMvc.perform(post("/api/ordered-activities/create")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -144,7 +138,6 @@ class OrderedQuantityRestControllerTest {
         when(orderedQuantityService.createOrderedQuantity(any(CreateOrderedQuantityRequestDTO.class)))
                 .thenThrow(new RuntimeException("Database error"));
 
-        // Menggunakan assertThrows karena Controller tidak menangkap RuntimeException
         assertThrows(Exception.class, () -> {
             mockMvc.perform(post("/api/ordered-activities/create")
                             .contentType(MediaType.APPLICATION_JSON)
@@ -154,7 +147,6 @@ class OrderedQuantityRestControllerTest {
         verify(orderedQuantityService, times(1)).createOrderedQuantity(any());
     }
 
-    // ==================== UPDATE ORDERED QUANTITY TESTS ====================
 
     @Test
     @DisplayName("Should update ordered quantity successfully")
@@ -211,7 +203,6 @@ class OrderedQuantityRestControllerTest {
         when(orderedQuantityService.updateOrderedQuantity(eq(mockId), any(UpdateOrderedQuantityRequestDTO.class)))
                 .thenThrow(new RuntimeException("Database error"));
 
-        // Menggunakan assertThrows karena Controller tidak menangkap RuntimeException
         assertThrows(Exception.class, () -> {
             mockMvc.perform(put("/api/ordered-activities/{id}/edit", mockId)
                             .contentType(MediaType.APPLICATION_JSON)
@@ -221,7 +212,6 @@ class OrderedQuantityRestControllerTest {
         verify(orderedQuantityService, times(1)).updateOrderedQuantity(eq(mockId), any());
     }
 
-    // ==================== DELETE ORDERED QUANTITY TESTS ====================
 
     @Test
     @DisplayName("Should delete ordered quantity successfully")
@@ -272,7 +262,6 @@ class OrderedQuantityRestControllerTest {
         when(orderedQuantityService.deleteOrderedQuantity(mockId))
                 .thenThrow(new RuntimeException("Database error"));
 
-        // Menggunakan assertThrows karena Controller tidak menangkap RuntimeException
         assertThrows(Exception.class, () -> {
             mockMvc.perform(delete("/api/ordered-activities/{id}/delete", mockId));
         });

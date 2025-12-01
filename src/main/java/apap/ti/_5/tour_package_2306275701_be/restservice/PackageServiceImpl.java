@@ -47,7 +47,7 @@ public class PackageServiceImpl implements PackageService {
     private final ExternalApiService externalApiService;
     private final JwtUtils jwtUtils;
 
-    // --- HELPER METHODS ---
+    //  HELPER METHODS 
     private String getCurrentUserStringId() {
         ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
         if (attributes != null) {
@@ -69,7 +69,7 @@ public class PackageServiceImpl implements PackageService {
                 .orElse("");
     }
 
-    // --- MAIN METHODS ---
+    //  MAIN METHODS 
 
     @Override
     public List<PackageResponseDTO> getAllPackages() {
@@ -113,77 +113,6 @@ public class PackageServiceImpl implements PackageService {
             .map(this::mapPackageToDynamicResponseDTO)
             .collect(Collectors.toList());
     }
-
-    // @Override
-    // public PackageDetailResponseDTO getDetailById(String id) {
-    //     Package pkg = packageRepository.findById(id)
-    //             .orElseThrow(() -> new NoSuchElementException("Package dengan ID " + id + " tidak ditemukan."));
-
-    //     if ("Deleted".equalsIgnoreCase(pkg.getStatus())) {
-    //         throw new NoSuchElementException("Package dengan ID " + id + " tidak ditemukan.");
-    //     }
-
-    //     String currentUserId = getCurrentUserStringId();
-    //     String currentUserRole = getCurrentUserRole();
-
-    //     // RBAC Check
-    //     boolean isAuthorized = false;
-
-    //     if ("Superadmin".equalsIgnoreCase(currentUserRole) || 
-    //         "Tour Package Vendor".equalsIgnoreCase(currentUserRole)) {
-    //         isAuthorized = true;
-    //     } else if ("Customer".equalsIgnoreCase(currentUserRole)) {
-    //         // A. Milik Sendiri
-    //         if (pkg.getUserId().equals(currentUserId)) {
-    //             isAuthorized = true;
-    //         } else {
-    //             // B. Milik Admin/Vendor
-    //             // Kita gunakan method getAdminAndVendorIds() lagi agar konsisten
-    //             List<String> trustedIds = externalApiService.getAdminAndVendorIds();
-    //             if (trustedIds.contains(pkg.getUserId())) {
-    //                 isAuthorized = true;
-    //             }
-    //         }
-    //     }
-
-    //     if (!isAuthorized) {
-    //         throw new SecurityException("Anda tidak memiliki akses untuk melihat detail package ini.");
-    //     }
-
-    //     // Ambil Plans
-    //     List<PlanResponseDTO> planDTOs = planRepository.findByPackageEntityId(id).stream()
-    //             .filter(plan -> !"Deleted".equalsIgnoreCase(plan.getStatus()))
-    //             .map(plan -> PlanResponseDTO.builder()
-    //                     .id(plan.getId().toString())
-    //                     .name(plan.getName())
-    //                     .activityType(plan.getActivityType())
-    //                     .price(plan.getPrice())
-    //                     .startDate(plan.getStartDate().toString())
-    //                     .endDate(plan.getEndDate().toString())
-    //                     .startLocation(plan.getStartLocation())
-    //                     .endLocation(plan.getEndLocation())
-    //                     .status(plan.getStatus())
-    //                     .build())
-    //             .collect(Collectors.toList());
-
-    //     // Hitung Harga Display
-    //     long currentPrice = pkg.getPrice();
-    //     if ("Pending".equalsIgnoreCase(pkg.getStatus())) {
-    //         currentPrice = planDTOs.stream().mapToLong(PlanResponseDTO::getPrice).sum();
-    //     }
-
-    //     return PackageDetailResponseDTO.builder()
-    //             .id(pkg.getId())
-    //             .packageName(pkg.getPackageName())
-    //             .userId(pkg.getUserId())
-    //             .quota(pkg.getQuota())
-    //             .price(currentPrice)
-    //             .status(pkg.getStatus())
-    //             .startDate(pkg.getStartDate().toString())
-    //             .endDate(pkg.getEndDate().toString())
-    //             .plans(planDTOs)
-    //             .build();
-    // }
 
     @Override
     public PackageDetailResponseDTO getDetailById(String id) {
@@ -287,7 +216,7 @@ public class PackageServiceImpl implements PackageService {
             throw new IllegalArgumentException("Quota must be greater than 0");
         }
 
-        // --- ID Generation Logic (Format: PKG-{YYYYMMDD}-{XXX}) ---
+        //  ID Generation Logic (Format: PKG-{YYYYMMDD}-{XXX}) 
         LocalDate now = LocalDate.now();
         String dateStr = now.format(DateTimeFormatter.ofPattern("yyyyMMdd"));
         String prefix = "PKG-" + dateStr + "-";
@@ -415,77 +344,6 @@ public class PackageServiceImpl implements PackageService {
         packageRepository.save(pkg);
     }
 
-    // @Override
-    // public PackageResponseDTO processPackage(String id) {
-    //     Package pkg = packageRepository.findById(id)
-    //             .orElseThrow(() -> new NoSuchElementException("Package not found with id: " + id));
-        
-    //     String currentUserRole = getCurrentUserRole();
-    //     String currentUserId = getCurrentUserStringId();
-
-    //     // 1. Validasi: Hanya Customer
-    //     if (!"Customer".equalsIgnoreCase(currentUserRole)) {
-    //          throw new SecurityException("Hanya Customer yang dapat memproses package.");
-    //     }
-    //     // 2. Validasi: Hanya Pemilik
-    //     if (!pkg.getUserId().equals(currentUserId)) {
-    //         throw new SecurityException("Anda hanya dapat memproses package milik sendiri.");
-    //     }
-    //     // 3. Validasi: Status Pending
-    //     if (!"Pending".equalsIgnoreCase(pkg.getStatus())) {
-    //         throw new IllegalStateException("Only 'Pending' packages can be processed.");
-    //     }
-
-    //     List<Plan> activePlans = planRepository.findByPackageEntityId(id).stream()
-    //             .filter(plan -> !"Deleted".equalsIgnoreCase(plan.getStatus()))
-    //             .collect(Collectors.toList());
-
-    //     // 4. Validasi: Minimal 1 Plan
-    //     if (activePlans.isEmpty()) {
-    //         throw new IllegalStateException("Cannot process a package with no active plans.");
-    //     }
-
-    //     // 5. Validasi: Semua Plan harus Fulfilled
-    //     boolean allFulfilled = activePlans.stream()
-    //             .allMatch(plan -> "Fulfilled".equalsIgnoreCase(plan.getStatus()));
-    //     if (!allFulfilled) {
-    //         throw new IllegalStateException("All plans must be 'Fulfilled' to process the package.");
-    //     }
-        
-    //     // 6. Kurangi Kapasitas Activity (Finalizing)
-    //     for (Plan plan : activePlans) {
-    //         List<OrderedQuantity> orders = orderedQuantityRepository.findByPlanIdAndIsDeletedFalse(plan.getId());
-    //         for (OrderedQuantity order : orders) {
-    //             Activity activity = activityRepository.findById(order.getActivityId())
-    //                     .orElseThrow(() -> new IllegalStateException("Activity not found"));
-                
-    //             int newCapacity = activity.getCapacity() - order.getOrderedQuota();
-    //             if (newCapacity < 0) {
-    //                   throw new IllegalStateException("Failed to process: Capacity insufficient for " + activity.getActivityName());
-    //             }
-                
-    //             activity.setCapacity(newCapacity);
-    //             activityRepository.save(activity);
-    //         }
-    //     }
-
-    //     long totalPackagePrice = activePlans.stream().mapToLong(Plan::getPrice).sum();
-        
-    //     // 7. Update Status & Price
-    //     pkg.setStatus("Waiting for Payment");
-    //     pkg.setPrice(totalPackagePrice);
-    //     packageRepository.save(pkg);
-
-    //     // --- TODO: INTEGRASI BILL MODULE ---
-    //     // Backlog: "Setelah package diproses makan akan membuat bill pada modul bill"
-    //     // Karena kamu belum provide method createBill di ExternalApiService, 
-    //     // silakan tambahkan pemanggilan service bill di sini.
-    //     // Contoh:
-    //     // externalApiService.createBill(pkg.getId(), totalPackagePrice, pkg.getUserId());
-
-    //     return mapPackageToResponseDTO(pkg);
-    // }
-
     @Override
     public PackageResponseDTO processPackage(String id) {
         Package pkg = packageRepository.findById(id)
@@ -499,9 +357,7 @@ public class PackageServiceImpl implements PackageService {
              throw new SecurityException("Hanya Customer yang dapat memproses package.");
         }
         
-        // 2. Validasi Kepemilikan Paket (REVISI)
-        // Customer boleh proses paket sendiri ATAU paket Admin/Vendor.
-        // Customer TIDAK BOLEH proses paket customer lain.
+        
         boolean isOwnPackage = pkg.getUserId().trim().equalsIgnoreCase(currentUserId);
         boolean isTrustedPackage = false;
         
@@ -544,8 +400,7 @@ public class PackageServiceImpl implements PackageService {
                 Activity activity = activityRepository.findById(order.getActivityId())
                         .orElseThrow(() -> new IllegalStateException("Activity not found"));
                 
-                // VALIDASI KRUSIAL: Cek sisa kapasitas Activity SEKARANG
-                // Jika sisa kapasitas < order.qty, lempar error (Rebutan kuota)
+                
                 int currentCapacity = activity.getCapacity();
                 int quantityToBook = order.getOrderedQuota();
                 
@@ -568,8 +423,6 @@ public class PackageServiceImpl implements PackageService {
         pkg.setStatus("Waiting for Payment");
         pkg.setPrice(totalPackagePrice);
         packageRepository.save(pkg);
-
-        // TODO: Create Bill via External Service
         try {
             // Memanggil External Service untuk membuat tagihan
             // Parameter: (customerId, packageId, amount, description)
@@ -581,10 +434,6 @@ public class PackageServiceImpl implements PackageService {
             );
             
         } catch (Exception e) {
-            // PENTING: Exception Handler untuk Rollback
-            // Jika request ke Bill Service gagal (misal server mati, timeout),
-            // kita lempar RuntimeException agar @Transactional me-rollback perubahan di atas.
-            // (Status paket kembali "Pending", kuota activity kembali utuh).
             throw new IllegalStateException("Gagal membuat tagihan (Bill Service Error). Proses dibatalkan. Detail: " + e.getMessage());
         }
 

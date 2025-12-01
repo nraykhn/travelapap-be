@@ -52,7 +52,7 @@ public class WebSecurityConfig {
     @Autowired
     private ApiKeyFilter apiKeyFilter;
 
-    // ===================== JWT API SECURITY =====================
+    // = JWT API SECURITY =
     @Bean
     @Order(1)
     public SecurityFilterChain jwtFilterChain(HttpSecurity http) throws Exception {
@@ -146,7 +146,7 @@ public class WebSecurityConfig {
         return http.build();
     }
 
-    // ===================== WEB SECURITY (Login Form, CSS, JS) =====================
+    // = WEB SECURITY (Login Form, CSS, JS) =
     @Bean
     @Order(2)
     public SecurityFilterChain webFilterChain(HttpSecurity http) throws Exception {
@@ -180,7 +180,7 @@ public class WebSecurityConfig {
         return http.build();
     }
 
-    // ===================== AUTH MANAGER & ENCODER =====================
+    // = AUTH MANAGER & ENCODER =
     @Bean
     public AuthenticationManager authenticationManager(AuthenticationConfiguration authConfig) throws Exception {
         return authConfig.getAuthenticationManager();

@@ -43,14 +43,12 @@ class LoyaltyServiceImplTest {
     @Autowired
     private LoyaltyService loyaltyService;
 
-    // --- Mock Dependencies ---
     @MockBean private CouponRepository couponRepository;
     @MockBean private LoyaltyPointsRepository pointsRepository;
     @MockBean private PurchasedCouponRepository purchasedCouponRepository;
     @MockBean private JwtAuthenticationHelper jwtAuthenticationHelper;
     @MockBean private Authentication mockAuth;
 
-    // --- Global Data ---
     private final UUID CUST_UUID = UUID.fromString("00000000-0000-0000-0000-000000000100");
     private final String CUST_UUID_STR = CUST_UUID.toString();
     private final UUID OTHER_CUST_UUID = UUID.fromString("00000000-0000-0000-0000-000000000101");
@@ -76,19 +74,16 @@ class LoyaltyServiceImplTest {
         doReturn(userId).when(jwtAuthenticationHelper).getUserId(any(Authentication.class));
     }
     
-    // Hapus setupValidUuidParsing()
 
     @BeforeEach
     void setUp() {
         // Setup default user (Customer, pemilik data)
         setupMockUser("Customer", CUST_UUID_STR);
 
-        // --- Mock Entities ---
         mockCoupon = Coupon.builder().id(COUPON_ID).name("DISC 50%").points(100).percentOff(50).build();
         mockPoints = LoyaltyPoints.builder().customerId(CUST_UUID).points(200).build();
         mockPurchasedCoupon = PurchasedCoupon.builder().code("TEST-CUST-1").customerId(CUST_UUID).coupon(mockCoupon).build();
 
-        // --- Setup DTOs ---
         createCouponRequest = new CreateCouponRequestDTO();
         createCouponRequest.setName("New Coupon");
         createCouponRequest.setPoints(50);
@@ -108,7 +103,6 @@ class LoyaltyServiceImplTest {
         useCouponRequest.setCode("VALID-CODE-1");
     }
 
-    // ==================== GET OPERATIONS ====================
 
     @Test
     @DisplayName("GET All: Should retrieve all coupons")
@@ -170,8 +164,7 @@ class LoyaltyServiceImplTest {
         verify(pointsRepository, times(1)).save(any(LoyaltyPoints.class));
     }
 
-    // ==================== ADMIN OPERATIONS ====================
-
+    
     @Test
     @DisplayName("CREATE Coupon: Should save new coupon definition")
     void testCreateCoupon_Success() {
@@ -208,8 +201,6 @@ class LoyaltyServiceImplTest {
             loyaltyService.updateCoupon(COUPON_ID, createCouponRequest);
         }, "Coupon not found");
     }
-
-    // ==================== PURCHASE OPERATIONS ====================
 
     @Test
     @DisplayName("PURCHASE: Should succeed if points are sufficient")

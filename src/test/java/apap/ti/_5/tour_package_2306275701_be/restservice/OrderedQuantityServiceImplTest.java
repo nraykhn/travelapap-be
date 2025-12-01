@@ -168,22 +168,15 @@ public class OrderedQuantityServiceImplTest {
     public void testCreate_Success_StatusFulfilled() {
         createRequest.setOrderedQuota(50);
         
-        // Atur kapasitas activity minimal agar validasi lolos, namun kuota package tetap 50
+        
         mockActivity.setCapacity(50); 
         
         doReturn(Optional.of(mockPlanA)).when(planRepository).findById(planIdA);
         doReturn(Optional.of(mockActivity)).when(activityRepository).findById(activityId);
 
-        // Panggilan 1 (validasi): Plan masih kosong
         doReturn(Collections.emptyList()).when(orderedQuantityRepository).findByPlanIdAndIsDeletedFalse(planIdA);
         
-        // Panggilan 2 (helper): OQ baru (50) sudah ada (simulasi)
-        // FIX: Pengecekan kuota package terjadi sebelum OQ baru disimpan, jadi existingOrders adalah List kosong.
-        // Panggilan 2/helper terjadi setelah save.
-        
-        // FIX: Untuk menghindari konflik di updatePlanStatusAndPrice (yang terjadi setelah orderedQuantityRepository.save)
-        // kita perlu memastikan setelah save, data baru tersedia.
-        // Simulasi ini digunakan oleh helper updatePlanStatusAndPrice.
+       
         when(orderedQuantityRepository.findByPlanIdAndIsDeletedFalse(planIdA))
             .thenReturn(Collections.emptyList()) // Panggilan 1: Validasi (sebelum save)
             .thenReturn(List.of(OrderedQuantity.builder().orderedQuota(50).price(100L).build())); // Panggilan 2: Update status (setelah save)
@@ -368,10 +361,6 @@ public class OrderedQuantityServiceImplTest {
     }
 
 
-    // --- ================== ---
-    // --- TES updateOrderedQuantity ---
-    // --- ================== ---
-
     /**
      * Tes skenario SUKSES update OQ (Logika Baru).
      * Memvalidasi bahwa implementasi baru TIDAK mengubah kapasitas Activity (Aturan 4).
@@ -476,9 +465,6 @@ public class OrderedQuantityServiceImplTest {
         assertTrue(e.getMessage().contains("melebihi kuota Package (50)"));
     }
 
-    // --- ================== ---
-    // --- TES deleteOrderedQuantity ---
-    // --- ================== ---
 
     /**
      * Tes skenario SUKSES delete OQ (Logika Baru).

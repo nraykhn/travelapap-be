@@ -135,7 +135,7 @@ public class LoyaltyServiceImpl implements LoyaltyService {
         if (couponNamePart.length() > 5) couponNamePart = couponNamePart.substring(0, 5);
         couponNamePart = couponNamePart.toUpperCase();
 
-        // --- BAGIAN INI DIUBAH ---
+        //  BAGIAN INI DIUBAH 
         // Gunakan getCustomerName() bukan getCustomerId()
         String nameRaw = request.getCustomerName();
         
@@ -149,7 +149,7 @@ public class LoyaltyServiceImpl implements LoyaltyService {
         
         if (customerNamePart.length() > 5) customerNamePart = customerNamePart.substring(0, 5);
         customerNamePart = customerNamePart.toUpperCase();
-        // --------------------------
+    
 
         long count = purchasedCouponRepository.count() + 1;
         String uniqueCode = String.format("%s-%s-%d", couponNamePart, customerNamePart, count);

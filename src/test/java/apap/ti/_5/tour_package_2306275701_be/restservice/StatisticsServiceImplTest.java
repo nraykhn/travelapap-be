@@ -41,7 +41,7 @@ public class StatisticsServiceImplTest {
     }
 
 
-    // ==================== getYearlyStatistics TESTS ====================
+    //  getYearlyStatistics TESTS 
     
     @Test
     @DisplayName("getYearlyStatistics: should return 12 months with complete data")
@@ -102,7 +102,7 @@ public class StatisticsServiceImplTest {
         }
     }
 
-    // ==================== getStatistics TESTS ====================
+    //  getStatistics TESTS 
     
 
     @Test

@@ -28,7 +28,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-// Import yang diperlukan untuk doReturn dan doThrow
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.*;
@@ -36,7 +35,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// --- DUMMY CLASS DEFINISI KUPON ---
 class Coupon {
     public UUID id;
     public String name;
@@ -51,11 +49,10 @@ class Coupon {
     }
 }
 
-// --- DUMMY CLASS KUPON YANG SUDAH DIBELI ---
 class PurchasedCoupon {
     public String code;
     public UUID purchaseId;
-    public String couponName; // Ditambahkan untuk konsistensi data
+    public String couponName; 
     
     public PurchasedCoupon(String code, UUID purchaseId, String couponName) {
         this.code = code;
@@ -64,7 +61,6 @@ class PurchasedCoupon {
     }
 }
 
-// --- DUMMY CLASS LOYALTY POINTS ---
 class LoyaltyPoints {
     public String customerId;
     public Integer totalPoints;
@@ -74,7 +70,6 @@ class LoyaltyPoints {
         this.totalPoints = totalPoints;
     }
 }
-// --- AKHIR DUMMY CLASS ---
 
 @WebMvcTest(controllers = LoyaltyRestController.class)
 @AutoConfigureMockMvc(addFilters = false)
@@ -100,12 +95,10 @@ class LoyaltyRestControllerTest {
     @MockBean
     private JwtUtils jwtUtils;
 
-    // Mock Response instances
     private PurchasedCoupon mockPurchasedCoupon;
     private Coupon mockCouponDefinition;
     private LoyaltyPoints mockLoyaltyPoints;
     
-    // Mock Map untuk GET /points (Jika service tidak menggunakan DTO, tapi Map)
     private static final Map<String, Object> MOCK_LOYALTY_POINTS_MAP = Map.of(
         "customerId", CUSTOMER_ID,
         "totalPoints", 500
@@ -144,12 +137,10 @@ class LoyaltyRestControllerTest {
         useCouponRequest.setCode("DISC50");
     }
 
-    // ==================== CUSTOMER FEATURES ====================
 
     @Test
     @DisplayName("GET /coupons - Should retrieve all available coupons")
     void testGetAllCoupons_Success() throws Exception {
-        // FIX: Mengembalikan List<Coupon>
         doReturn(List.of(mockCouponDefinition)).when(loyaltyService).getAllCoupons();
 
         mockMvc.perform(get("/api/loyalty/coupons"))
@@ -176,37 +167,6 @@ class LoyaltyRestControllerTest {
         verify(loyaltyService, times(1)).getMyCoupons(CUSTOMER_ID);
     }
 
-    // @Test
-    // @DisplayName("GET /points - Should retrieve customer points")
-    // void testGetPoints_Success() throws Exception {
-    //     // FIX: Mengembalikan LoyaltyPoints (menggunakan DUMMY CLASS)
-    //     doReturn(mockLoyaltyPoints).when(loyaltyService).getCustomerPoints(CUSTOMER_ID);
-
-    //     mockMvc.perform(get("/api/loyalty/points").param("customerId", CUSTOMER_ID))
-    //             .andExpect(status().isOk())
-    //             .andExpect(jsonPath("$.status").value(200))
-    //             .andExpect(jsonPath("$.data.totalPoints").value(500));
-        
-    //     verify(loyaltyService, times(1)).getCustomerPoints(CUSTOMER_ID);
-    // }
-
-    // @Test
-    // @DisplayName("POST /purchase - Should successfully purchase coupon")
-    // void testPurchaseCoupon_Success() throws Exception {
-    //     // FIX: Mengembalikan PurchasedCoupon
-    //     doReturn(mockPurchasedCoupon).when(loyaltyService).purchaseCoupon(any(PurchaseCouponRequestDTO.class));
-
-    //     mockMvc.perform(post("/api/loyalty/purchase")
-    //                     .contentType(MediaType.APPLICATION_JSON)
-    //                     .content(objectMapper.writeValueAsString(purchaseRequest)))
-    //             .andExpect(status().isOk())
-    //             .andExpect(jsonPath("$.status").value(200))
-    //             .andExpect(jsonPath("$.message").value("Coupon Purchased"))
-    //             .andExpect(jsonPath("$.data.code").value("DISC50")); // Cek data yang dikembalikan
-        
-    //     verify(loyaltyService, times(1)).purchaseCoupon(any(PurchaseCouponRequestDTO.class));
-    // }
-
     @Test
     @DisplayName("POST /purchase - Should return 400 on purchase failure (e.g. Insufficient points)")
     void testPurchaseCoupon_Fail() throws Exception {
@@ -224,43 +184,6 @@ class LoyaltyRestControllerTest {
         verify(loyaltyService, times(1)).purchaseCoupon(any(PurchaseCouponRequestDTO.class));
     }
 
-    // ==================== ADMIN FEATURES ====================
-
-    // @Test
-    // @DisplayName("POST /coupons/create - Should successfully create coupon")
-    // void testCreateCoupon_Success() throws Exception {
-    //     // FIX: Mengembalikan Coupon
-    //     doReturn(mockCouponDefinition).when(loyaltyService).createCoupon(any(CreateCouponRequestDTO.class));
-
-    //     mockMvc.perform(post("/api/loyalty/coupons/create")
-    //                     .contentType(MediaType.APPLICATION_JSON)
-    //                     .content(objectMapper.writeValueAsString(createCouponRequest)))
-    //             .andExpect(status().isOk())
-    //             .andExpect(jsonPath("$.status").value(200))
-    //             .andExpect(jsonPath("$.message").value("Coupon Created"))
-    //             .andExpect(jsonPath("$.data.id").value(COUPON_ID.toString())); // Cek data yang dikembalikan
-        
-    //     verify(loyaltyService, times(1)).createCoupon(any(CreateCouponRequestDTO.class));
-    // }
-
-    // @Test
-    // @DisplayName("PUT /coupons/{id}/edit - Should successfully update coupon")
-    // void testUpdateCoupon_Success() throws Exception {
-    //     // FIX: Mengembalikan Coupon
-    //     doReturn(mockCouponDefinition).when(loyaltyService).updateCoupon(eq(COUPON_ID), any(CreateCouponRequestDTO.class));
-
-    //     mockMvc.perform(put("/api/loyalty/coupons/{id}/edit", COUPON_ID)
-    //                     .contentType(MediaType.APPLICATION_JSON)
-    //                     .content(objectMapper.writeValueAsString(createCouponRequest)))
-    //             .andExpect(status().isOk())
-    //             .andExpect(jsonPath("$.status").value(200))
-    //             .andExpect(jsonPath("$.message").value("Coupon Updated"))
-    //             .andExpect(jsonPath("$.data.id").value(COUPON_ID.toString())); // Cek data yang dikembalikan
-        
-    //     verify(loyaltyService, times(1)).updateCoupon(eq(COUPON_ID), any(CreateCouponRequestDTO.class));
-    // }
-
-    // ==================== SERVICE TO SERVICE (INTERNAL) ====================
 
     @Test
     @DisplayName("POST /internal/add-points - Should add points successfully with valid API Key")
@@ -294,7 +217,6 @@ class LoyaltyRestControllerTest {
     @Test
     @DisplayName("POST /internal/use-coupon - Should use coupon successfully with valid API Key")
     void testUseCouponInternal_Success() throws Exception {
-        // Menggunakan doReturn Integer
         doReturn(50).when(loyaltyService).useCoupon(CUSTOMER_ID, "DISC50");
 
         mockMvc.perform(post("/api/loyalty/internal/use-coupon")

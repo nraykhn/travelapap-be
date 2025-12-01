@@ -89,7 +89,6 @@ class ActivityRestControllerTest {
         validUpdateRequest.setEndDate(LocalDateTime.now().plusDays(2)); 
         validUpdateRequest.setStartLocation("Jakarta");
         validUpdateRequest.setEndLocation("Bali");
-        // validUpdateRequest.setActivityType("Flight"); // Asumsi tipe aktivitas juga wajib
         validUpdateRequest.setActivityItem("Tiket Pesawat");
     }
 

@@ -11,13 +11,13 @@ import lombok.NoArgsConstructor;
 import java.util.UUID;
 
 @Data
-@Builder             // <--- INI PENTING agar .builder() berfungsi
-@AllArgsConstructor  // <--- Builder butuh constructor dengan semua argumen
+@Builder             
+@AllArgsConstructor 
 @NoArgsConstructor
 public class BillCreateRequestDTO {
     private String customerId;
-    private String serviceName;        // Harus "TourPackage"
-    private String serviceReferenceId; // ID Package
+    private String serviceName;       
+    private String serviceReferenceId; 
     private String description;
     private Long amount;
     

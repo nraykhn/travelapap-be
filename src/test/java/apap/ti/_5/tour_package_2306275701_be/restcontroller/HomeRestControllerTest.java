@@ -18,8 +18,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(controllers = HomeRestController.class) // Hanya load HomeRestController
-@AutoConfigureMockMvc(addFilters = false) // Bypass security filters
+@WebMvcTest(controllers = HomeRestController.class) 
+@AutoConfigureMockMvc(addFilters = false)
 @ActiveProfiles("test")
 @DisplayName("Home REST Controller Tests")
 class HomeRestControllerTest {
@@ -30,7 +30,7 @@ class HomeRestControllerTest {
     @MockBean
     private HomeService homeService;
 
-    // Tambahkan MockBean untuk JwtUtils agar dependency injection terpenuhi
+    
     @MockBean
     private JwtUtils jwtUtils;
 
@@ -61,13 +61,9 @@ class HomeRestControllerTest {
     @Test
     @DisplayName("Should handle exception when home service fails")
     void testGetHomePage_ServiceFails() {
-        // 1. Define Behavior (Service Error)
         when(homeService.getHomeContent())
                 .thenThrow(new RuntimeException("Database error or Service unavailable"));
 
-        // 2. Execute & Verify
-        // Because the controller doesn't handle the exception, it propagates up.
-        // We use assertThrows to expect an Exception.
         assertThrows(Exception.class, () -> {
             mockMvc.perform(get("/api"));
         });
@@ -78,10 +74,8 @@ class HomeRestControllerTest {
     @Test
     @DisplayName("Should return empty/null content when service returns null")
     void testGetHomePage_EmptyData() throws Exception {
-        // 1. Define Behavior (Service returns null)
         when(homeService.getHomeContent()).thenReturn(null);
 
-        // 2. Execute & Verify
         mockMvc.perform(get("/api"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value(200))

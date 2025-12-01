@@ -72,7 +72,6 @@ class GlobalExceptionHandlerTest {
         assertNull(response.getBody().getData());
     }
 
-    // ==================== 3. IllegalArgument/IllegalStateException (400 Bad Request - Business Logic) ====================
 
     @Test
     @DisplayName("Should handle IllegalArgumentException and return 400 Bad Request")

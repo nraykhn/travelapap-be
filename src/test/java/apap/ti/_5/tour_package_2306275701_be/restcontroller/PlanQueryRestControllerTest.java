@@ -95,9 +95,6 @@ class PlanQueryRestControllerTest {
         mockPlan.setEndLocation("Bali");
     }
 
-    /**
-     * Tes skenario SUKSES (200 OK) untuk GET /api/plan/{id} (Get Detail).
-     */
     @Test
     @DisplayName("Should retrieve plan details successfully")
     void testGetPlanById_Success() throws Exception {
@@ -114,9 +111,6 @@ class PlanQueryRestControllerTest {
                 .andExpect(jsonPath("$.data.planName").value("Detail Plan Sukses"));
     }
 
-    /**
-     * Tes skenario GAGAL (404 Not Found) untuk GET /api/plan/{id}.
-     */
     @Test
     @DisplayName("Should return 404 when plan details not found")
     void testGetPlanById_NotFound() throws Exception {
@@ -129,14 +123,11 @@ class PlanQueryRestControllerTest {
                 .andExpect(jsonPath("$.message").value(errorMsg));
     }
 
-    /**
-     * Tes skenario SUKSES (200 OK) untuk PUT /api/plan/{id}/edit.
-     */
     @Test
     @DisplayName("Should update plan successfully")
     void testUpdatePlan_Success() throws Exception {
         PlanResponseDTO mockResponse = new PlanResponseDTO();
-        mockResponse.setId(planIdStr); // Perbaikan: Gunakan String ID
+        mockResponse.setId(planIdStr); 
         mockResponse.setName("Updated Plan Name");
 
         when(planService.updatePlan(eq(planId), any(UpdatePlanRequestDTO.class)))
@@ -151,9 +142,6 @@ class PlanQueryRestControllerTest {
                 .andExpect(jsonPath("$.data.name").value("Updated Plan Name"));
     }
 
-    /**
-     * Tes skenario GAGAL (404 Not Found) untuk PUT /api/plan/{id}/edit.
-     */
     @Test
     @DisplayName("Should return 404 when updating non-existent plan")
     void testUpdatePlan_NotFound() throws Exception {
@@ -169,10 +157,6 @@ class PlanQueryRestControllerTest {
                 .andExpect(jsonPath("$.message").value(errorMsg));
     }
 
-    /**
-     * Tes skenario GAGAL (400 Bad Request) untuk PUT /api/plan/{id}/edit.
-     * (IllegalStateException)
-     */
     @Test
     @DisplayName("Should return 400 when updating plan fails due to illegal state")
     void testUpdatePlan_IllegalState() throws Exception {
@@ -188,10 +172,6 @@ class PlanQueryRestControllerTest {
                 .andExpect(jsonPath("$.message").value(errorMsg));
     }
 
-    /**
-     * Tes skenario GAGAL (400 Bad Request) untuk PUT /api/plan/{id}/edit.
-     * (IllegalArgumentException)
-     */
     @Test
     @DisplayName("Should return 400 when updating plan fails due to validation")
     void testUpdatePlan_IllegalArgument() throws Exception {
@@ -206,25 +186,19 @@ class PlanQueryRestControllerTest {
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.message").value(errorMsg));
     }
+    
 
-    /**
-     * Tes skenario SUKSES (200 OK) untuk GET /api/plan/{id}/available-activities.
-     */
     @Test
     @DisplayName("Should retrieve available activities for a plan")
     void testGetAvailableActivities_Success() throws Exception {
-        // Mock Entity Activity
         Activity mockActivityEntity = new Activity();
         mockActivityEntity.setId("ACT-001");
         mockActivityEntity.setActivityName("Penerbangan Pagi");
         mockActivityEntity.setActivityType("Flight");
         mockActivityEntity.setPrice(1000L);
-        // Pastikan Activity memiliki field yang diperlukan oleh ActivityResponseDTO::fromEntity
-
-        // 1. Mock Repository mencari Plan -> Ketemu
+        
         when(planRepository.findById(planId)).thenReturn(Optional.of(mockPlan));
 
-        // 2. Mock Repository mencari Activity -> Mengembalikan List<Activity>
         when(activityRepository.findAvailableActivities(
                 anyString(), any(LocalDateTime.class), any(LocalDateTime.class), anyString(), anyString()
         )).thenReturn(List.of(mockActivityEntity));
@@ -233,17 +207,12 @@ class PlanQueryRestControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value(200))
                 .andExpect(jsonPath("$.message").value("Available activities retrieved"))
-                // Pastikan struktur JSON sesuai dengan ActivityResponseDTO
                 .andExpect(jsonPath("$.data[0].activityName").value("Penerbangan Pagi"));
     }
 
-    /**
-     * Tes skenario GAGAL (404 Not Found) untuk GET /api/plan/{id}/available-activities.
-     */
     @Test
     @DisplayName("Should return 404 when getting available activities for non-existent plan")
     void testGetAvailableActivities_PlanNotFound() throws Exception {
-        // Mock Repository mencari Plan -> Tidak Ketemu (Empty)
         when(planRepository.findById(planId)).thenReturn(Optional.empty());
 
         mockMvc.perform(get("/api/plan/" + planId + "/available-activities"))
@@ -252,9 +221,6 @@ class PlanQueryRestControllerTest {
                 .andExpect(jsonPath("$.message").value("Plan not found"));
     }
 
-    /**
-     * Tes skenario SUKSES (200 OK) untuk DELETE /api/plan/{id}/delete.
-     */
     @Test
     @DisplayName("Should delete plan successfully")
     void testDeletePlan_Success() throws Exception {
@@ -266,9 +232,7 @@ class PlanQueryRestControllerTest {
                 .andExpect(jsonPath("$.message").value("Plan deleted successfully"));
     }
 
-    /**
-     * Tes skenario GAGAL (404 Not Found) untuk DELETE /api/plan/{id}/delete.
-     */
+    
     @Test
     @DisplayName("Should return 404 when deleting non-existent plan")
     void testDeletePlan_NotFound() throws Exception {
@@ -281,9 +245,7 @@ class PlanQueryRestControllerTest {
                 .andExpect(jsonPath("$.message").value(errorMsg));
     }
 
-    /**
-     * Tes skenario GAGAL (400 Bad Request) untuk DELETE /api/plan/{id}/delete.
-     */
+   
     @Test
     @DisplayName("Should return 400 when deleting plan not allowed")
     void testDeletePlan_IllegalState() throws Exception {

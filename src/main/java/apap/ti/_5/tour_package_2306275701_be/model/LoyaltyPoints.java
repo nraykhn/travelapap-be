@@ -14,10 +14,10 @@ import java.util.UUID;
 public class LoyaltyPoints {
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
-    private UUID id; // Ini saya gatau harusnya ada atau ga
+    private UUID id;
 
     @Column(nullable = false, unique = true)
-    private UUID customerId; // Harusnya UUID
+    private UUID customerId; 
 
     @Column(nullable = false)
     private Integer points; // Int  

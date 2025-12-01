@@ -27,12 +27,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * Kelas unit test untuk {PlanRestController}.
- * Menguji endpoint 'nested' untuk membuat Plan baru.
- */
 @WebMvcTest(controllers = PlanRestController.class)
-@AutoConfigureMockMvc(addFilters = false) // Bypass security filters
+@AutoConfigureMockMvc(addFilters = false) 
 @ActiveProfiles("test")
 @DisplayName("Plan REST Controller Tests")
 class PlanRestControllerTest {
@@ -46,7 +42,7 @@ class PlanRestControllerTest {
     @MockBean
     private PlanService planService;
 
-    // Tambahkan MockBean JwtUtils agar ApplicationContext berhasil dimuat
+    
     @MockBean
     private JwtUtils jwtUtils;
 
@@ -57,24 +53,18 @@ class PlanRestControllerTest {
     void setUp() {
         packageId = "PACK-123-001";
 
-        // DTO request yang valid untuk tes
         validCreateRequest = new CreatePlanRequestDTO();
         validCreateRequest.setName("Test Plan");
         validCreateRequest.setActivityType("Flight");
-        // Gunakan waktu masa depan yang aman
         validCreateRequest.setStartDate(LocalDateTime.now().plusDays(1));
         validCreateRequest.setEndDate(LocalDateTime.now().plusDays(2));
         validCreateRequest.setStartLocation("Jakarta");
         validCreateRequest.setEndLocation("Bali");
     }
 
-    /**
-     * Tes skenario SUKSES (201 Created) untuk endpoint POST /create.
-     */
     @Test
     @DisplayName("Should create plan successfully")
     void testCreatePlan_Success() throws Exception {
-        // Siapkan DTO respons palsu dari service
         PlanResponseDTO mockResponse = new PlanResponseDTO();
         mockResponse.setId(UUID.randomUUID().toString());
         mockResponse.setName("Test Plan");
@@ -83,7 +73,6 @@ class PlanRestControllerTest {
         when(planService.createPlan(eq(packageId), any(CreatePlanRequestDTO.class)))
                 .thenReturn(mockResponse);
 
-        // Lakukan request POST dan validasi respons
         mockMvc.perform(post("/api/package/" + packageId + "/plan/create")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(validCreateRequest)))
@@ -93,16 +82,11 @@ class PlanRestControllerTest {
                 .andExpect(jsonPath("$.data.name").value("Test Plan"));
     }
 
-    /**
-     * Tes skenario GAGAL (404 Not Found) untuk endpoint POST /create.
-     * Ini terjadi jika Package ID tidak ditemukan.
-     */
     @Test
     @DisplayName("Should return 404 when creating plan for non-existent package")
     void testCreatePlan_PackageNotFound() throws Exception {
         String errorMsg = "Package tidak ditemukan dengan id:" + packageId;
         
-        // Mock service agar melempar error
         when(planService.createPlan(eq(packageId), any(CreatePlanRequestDTO.class)))
                 .thenThrow(new NoSuchElementException(errorMsg));
 
@@ -114,10 +98,6 @@ class PlanRestControllerTest {
                 .andExpect(jsonPath("$.message").value(errorMsg));
     }
 
-    /**
-     * Tes skenario GAGAL (400 Bad Request) untuk endpoint POST /create.
-     * (IllegalStateException)
-     */
     @Test
     @DisplayName("Should return 400 when creating plan fails due to illegal state")
     void testCreatePlan_IllegalState() throws Exception {
@@ -134,10 +114,7 @@ class PlanRestControllerTest {
                 .andExpect(jsonPath("$.message").value(errorMsg));
     }
 
-    /**
-     * Tes skenario GAGAL (400 Bad Request) untuk endpoint POST /create.
-     * (IllegalArgumentException)
-     */
+   
     @Test
     @DisplayName("Should return 400 when creating plan fails due to validation logic")
     void testCreatePlan_IllegalArgument() throws Exception {
@@ -154,17 +131,12 @@ class PlanRestControllerTest {
                 .andExpect(jsonPath("$.message").value(errorMsg));
     }
 
-    /**
-     * Tes skenario GAGAL (400 Bad Request) untuk endpoint POST /create.
-     * Ini terjadi jika DTO yang dikirim tidak lolos anotasi validasi (@Valid).
-     */
     @Test
     @DisplayName("Should return 400 when request body is invalid")
     void testCreatePlan_InvalidDTO() throws Exception {
-        // Buat DTO request yang TIDAK VALID (field mandatory null)
+        
         CreatePlanRequestDTO invalidRequest = new CreatePlanRequestDTO();
         invalidRequest.setActivityType("Flight");
-        // Name, StartDate, EndDate, Location null -> akan gagal validasi
 
         mockMvc.perform(post("/api/package/" + packageId + "/plan/create")
                         .contentType(MediaType.APPLICATION_JSON)
