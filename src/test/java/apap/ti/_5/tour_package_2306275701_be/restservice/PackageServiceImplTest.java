@@ -1,522 +1,492 @@
-// package apap.ti._5.tour_package_2306275701_be.restservice;
+package apap.ti._5.tour_package_2306275701_be.restservice;
 
-// import apap.ti._5.tour_package_2306275701_be.model.Activity;
-// import apap.ti._5.tour_package_2306275701_be.model.Package;
-// import apap.ti._5.tour_package_2306275701_be.model.Plan;
-// import apap.ti._5.tour_package_2306275701_be.model.OrderedQuantity;
-// import apap.ti._5.tour_package_2306275701_be.repository.ActivityRepository;
-// import apap.ti._5.tour_package_2306275701_be.repository.OrderedQuantityRepository;
-// import apap.ti._5.tour_package_2306275701_be.repository.PackageRepository;
-// import apap.ti._5.tour_package_2306275701_be.repository.PlanRepository;
-// import apap.ti._5.tour_package_2306275701_be.restdto.request.CreatePackageRequestDTO;
-// import apap.ti._5.tour_package_2306275701_be.restdto.request.UpdatePackageRequestDTO;
-// import apap.ti._5.tour_package_2306275701_be.restdto.response.PackageDetailResponseDTO;
-// import apap.ti._5.tour_package_2306275701_be.restdto.response.PackageResponseDTO;
+import apap.ti._5.tour_package_2306275701_be.model.Activity;
+import apap.ti._5.tour_package_2306275701_be.model.Package;
+import apap.ti._5.tour_package_2306275701_be.model.Plan;
+import apap.ti._5.tour_package_2306275701_be.model.OrderedQuantity;
+import apap.ti._5.tour_package_2306275701_be.repository.ActivityRepository;
+import apap.ti._5.tour_package_2306275701_be.repository.OrderedQuantityRepository;
+import apap.ti._5.tour_package_2306275701_be.repository.PackageRepository;
+import apap.ti._5.tour_package_2306275701_be.repository.PlanRepository;
+import apap.ti._5.tour_package_2306275701_be.restdto.request.CreatePackageRequestDTO;
+import apap.ti._5.tour_package_2306275701_be.restdto.request.UpdatePackageRequestDTO;
+import apap.ti._5.tour_package_2306275701_be.restdto.response.PackageDetailResponseDTO;
+import apap.ti._5.tour_package_2306275701_be.restdto.response.PackageResponseDTO;
+import apap.ti._5.tour_package_2306275701_be.security.jwt.JwtUtils; // Diperlukan untuk mocking
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.data.domain.Sort; // FIX: Import Sort
+import org.springframework.data.domain.Sort.Direction; // FIX: Import Direction
 
-// import org.junit.jupiter.api.BeforeEach;
-// import org.junit.jupiter.api.Test;
-// import org.mockito.ArgumentCaptor;
-// import org.springframework.beans.factory.annotation.Autowired;
-// import org.springframework.boot.test.context.SpringBootTest;
-// import org.springframework.boot.test.mock.mockito.MockBean;
+import jakarta.servlet.http.HttpServletRequest;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Collections;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.Optional;
+import java.util.UUID;
 
-// import java.time.LocalDateTime;
-// import java.util.Collections;
-// import java.util.List;
-// import java.util.NoSuchElementException;
-// import java.util.Optional;
-// import java.util.UUID;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
 
-// import static org.junit.jupiter.api.Assertions.*;
-// import static org.mockito.ArgumentMatchers.any;
-// import static org.mockito.Mockito.*;
+/**
+ * Kelas unit test untuk {PackageServiceImpl}.
+ */
+@SpringBootTest
+@DisplayName("Package Service Implementation Tests")
+public class PackageServiceImplTest {
 
-// /**
-//  * Kelas unit test untuk {PackageServiceImpl}.
-//  * Tes ini mem-mock semua dependensi repository (Package, Plan, Activity, OQ)
-//  * untuk menguji logika bisnis service, terutama:
-//  * - Logika harga (Pending vs Processed)
-//  * - Pembuatan ID kustom
-//  * - Validasi status
-//  * - Logika soft delete berantai (cascade)
-//  * - Logika pemrosesan package
-//  */
-// @SpringBootTest
-// public class PackageServiceImplTest {
+    @Autowired
+    private PackageService packageService;
 
-//     @Autowired
-//     private PackageService packageService;
-
-//     // Mock semua dependensi repository
-//     @MockBean private PackageRepository packageRepository;
-//     @MockBean private PlanRepository planRepository;
-//     @MockBean private ActivityRepository activityRepository;
-//     @MockBean private OrderedQuantityRepository orderedQuantityRepository;
-
-//     // --- Data Mock Global ---
-//     private Package mockPackagePending;
-//     private Package mockPackageProcessed;
-//     private Plan mockPlanActive;
-//     private Plan mockPlanDeleted;
+    // --- Mock Semua Dependensi ---
+    @MockBean private PackageRepository packageRepository;
+    @MockBean private PlanRepository planRepository;
+    @MockBean private ActivityRepository activityRepository;
+    @MockBean private OrderedQuantityRepository orderedQuantityRepository;
+    @MockBean private ExternalApiService externalApiService; // External Service
+    @MockBean private JwtUtils jwtUtils; // JWT Helper
+    @MockBean private ServletRequestAttributes servletRequestAttributes;
     
-//     /**
-//      * Metode setup yang berjalan sebelum setiap tes (Test).
-//      * Menginisialisasi data mock umum (Package, Plan) untuk digunakan
-//      * dalam berbagai skenario tes.
-//      */
-//     @BeforeEach
-//     void setUp() {
-//         mockPackagePending = Package.builder()
-//                 .id("PACK-PENDING-001")
-//                 .status("Pending")
-//                 .price(0L) 
-//                 .quota(100)
-//                 .startDate(LocalDateTime.now().plusDays(1))
-//                 .endDate(LocalDateTime.now().plusDays(10))
-//                 .build();
-        
-//         mockPackageProcessed = Package.builder()
-//                 .id("PACK-PROCESSED-002")
-//                 .status("Processed")
-//                 .price(50000L) 
-//                 .quota(50)
-//                 .startDate(LocalDateTime.now().minusDays(5))
-//                 .endDate(LocalDateTime.now().minusDays(1))
-//                 .build();
+    // --- Global Data ---
+    private final String CUSTOMER_ID = "CUST-100";
+    private final String VENDOR_ID = "VEND-200";
+    private final String ADMIN_ID = "ADMIN-300";
+    private final String PACKAGE_PENDING_ID = "PACK-PENDING-001";
 
-//         mockPlanActive = Plan.builder()
-//                 .id(UUID.randomUUID())
-//                 .name("Plan Aktif")
-//                 .status("Unfulfilled")
-//                 .price(10000L)
-//                 .activityType("Flight")
-//                 .startDate(LocalDateTime.now().plusDays(2))
-//                 .endDate(LocalDateTime.now().plusDays(3))
-//                 .startLocation("Jakarta")
-//                 .endLocation("Bali")
-//                 .build();
-        
-//         mockPlanDeleted = Plan.builder()
-//                 .id(UUID.randomUUID())
-//                 .name("Plan Dihapus")
-//                 .status("Deleted")
-//                 .price(99999L) 
-//                 .activityType("Hotel")
-//                 .startDate(LocalDateTime.now().plusDays(4))
-//                 .endDate(LocalDateTime.now().plusDays(5))
-//                 .startLocation("Bali")
-//                 .endLocation("Bali")
-//                 .build();
-//     }
+    private Package mockPackagePending;
+    private Package mockPackageProcessed;
+    private Plan mockPlanFulfilled;
+    private Plan mockPlanUnfulfilled;
+    private Plan mockPlanDeleted;
+    private CreatePackageRequestDTO createRequest;
+    private UpdatePackageRequestDTO updateRequest;
 
-//     /**
-//      * Menguji {createPackage} berhasil.
-//      * Memverifikasi bahwa harga awal di-set ke 0, status "Pending",
-//      * dan ID-nya menggunakan format "-001" untuk user pertama.
-//      */
-//     @Test
-//     public void testCreatePackage_Success_PriceIsZero() {
-//         CreatePackageRequestDTO request = new CreatePackageRequestDTO();
-//         request.setUserId("user-123");
-//         request.setStartDate(LocalDateTime.now());
-//         request.setEndDate(LocalDateTime.now().plusDays(1));
+    /**
+     * Helper untuk mengatur Security Context dan JWT.
+     */
+    private void setupMockSecurity(String role, String userId) {
+        Authentication auth = mock(Authentication.class);
+        doReturn(List.of((GrantedAuthority) () -> role)).when(auth).getAuthorities();
+        SecurityContext securityContext = mock(SecurityContext.class);
+        when(securityContext.getAuthentication()).thenReturn(auth);
+        SecurityContextHolder.setContext(securityContext);
 
-//         when(packageRepository.findLastIdByUserId("user-123")).thenReturn(null);
-        
-//         ArgumentCaptor<Package> packageCaptor = ArgumentCaptor.forClass(Package.class);
-
-//         packageService.createPackage(request);
-        
-//         verify(packageRepository, times(1)).save(packageCaptor.capture());
-//         Package savedPackage = packageCaptor.getValue();
-        
-//         assertEquals(0L, savedPackage.getPrice()); 
-//         assertEquals("Pending", savedPackage.getStatus());
-//         assertTrue(savedPackage.getId().endsWith("-001"));
-//     }
+        // Mock JWT
+        HttpServletRequest mockHttpServletRequest = mock(HttpServletRequest.class);
+        when(servletRequestAttributes.getRequest()).thenReturn(mockHttpServletRequest);
+        when(mockHttpServletRequest.getHeader("Authorization")).thenReturn("Bearer mock-token");
+        // FIX: Pastikan getIdFromJwtToken mengembalikan String ID yang benar
+        when(jwtUtils.getIdFromJwtToken("mock-token")).thenReturn(userId);
+        RequestContextHolder.setRequestAttributes(servletRequestAttributes);
+    }
     
-//     /**
-//      * Menguji {getAllPackages}.
-//      * Memverifikasi bahwa package berstatus "Deleted" difilter
-//      * dan harga dinamis dihitung untuk status "Pending" (dari total plan aktif),
-//      * sementara harga statis digunakan untuk "Processed".
-//      */
-//     @Test
-//     public void testGetAllPackages_FiltersDeletedAndCalculatesDynamicPrice() {
-//         mockPlanActive.setPrice(100L); 
-//         when(planRepository.findByPackageEntityId(mockPackagePending.getId()))
-//                 .thenReturn(List.of(mockPlanActive, mockPlanDeleted));
+    @BeforeEach
+    void setUp() {
+        // --- Inisialisasi Mock Data ---
+        LocalDateTime safeStart = LocalDateTime.now().plusDays(1);
+        LocalDateTime safeEnd = LocalDateTime.now().plusDays(10);
         
-//         when(packageRepository.findAll()).thenReturn(List.of(
-//                 mockPackagePending, 
-//                 mockPackageProcessed, 
-//                 Package.builder().id("PACK-DELETED-003").status("Deleted").build()
-//         ));
-
-//         List<PackageResponseDTO> results = packageService.getAllPackages();
-
-//         assertEquals(2, results.size()); 
+        mockPackagePending = Package.builder()
+                .id(PACKAGE_PENDING_ID)
+                .packageName("Trip Pending")
+                .status("Pending")
+                .price(0L) // Harga awal 0
+                .quota(50) 
+                .userId(CUSTOMER_ID) // Dimiliki oleh Customer
+                .startDate(safeStart)
+                .endDate(safeEnd)
+                .build();
         
-//         PackageResponseDTO pendingDTO = results.stream().filter(p -> p.getId().equals("PACK-PENDING-001")).findFirst().get();
-//         PackageResponseDTO processedDTO = results.stream().filter(p -> p.getId().equals("PACK-PROCESSED-002")).findFirst().get();
+        mockPackageProcessed = Package.builder()
+                .id("PACK-PROCESSED-002")
+                .packageName("Trip Processed")
+                .status("Waiting for Payment") // Status yang berbeda dari Pending/Deleted
+                .price(100000L) 
+                .quota(50)
+                .userId(VENDOR_ID)
+                .startDate(safeStart.minusDays(5))
+                .endDate(safeEnd.minusDays(5))
+                .build();
 
-//         assertEquals(100L, pendingDTO.getPrice()); 
-//         assertEquals(50000L, processedDTO.getPrice()); 
-//     }
-
-//     /**
-//      * Menguji {getDetailById} untuk package "Pending".
-//      * Memverifikasi harga yang dikembalikan adalah harga dinamis (total plan aktif).
-//      */
-//     @Test
-//     public void testGetDetailById_Success_PendingDynamicPrice() {
-//         when(packageRepository.findById("PACK-PENDING-001")).thenReturn(Optional.of(mockPackagePending));
-//         when(planRepository.findByPackageEntityId("PACK-PENDING-001"))
-//                 .thenReturn(List.of(mockPlanActive, mockPlanDeleted)); 
-
-//         PackageDetailResponseDTO result = packageService.getDetailById("PACK-PENDING-001");
-
-//         assertNotNull(result);
-//         assertEquals(10000L, result.getPrice()); 
-//         assertEquals("Pending", result.getStatus());
-//     }
-
-//     /**
-//      * Menguji {getDetailById} untuk package "Processed".
-//      * Memverifikasi harga yang dikembalikan adalah harga statis (final) dari DB.
-//      */
-//     @Test
-//     public void testGetDetailById_Success_ProcessedStaticPrice() {
-//         when(packageRepository.findById("PACK-PROCESSED-002")).thenReturn(Optional.of(mockPackageProcessed));
-//         when(planRepository.findByPackageEntityId("PACK-PROCESSED-002"))
-//                 .thenReturn(List.of(mockPlanActive));
-
-//         PackageDetailResponseDTO result = packageService.getDetailById("PACK-PROCESSED-002");
-
-//         assertNotNull(result);
-//         assertEquals(50000L, result.getPrice()); 
-//         assertEquals("Processed", result.getStatus());
-//     }
-
-//     /**
-//      * Menguji {getDetailById} untuk package dengan tanggal null.
-//      * Memverifikasi service tidak melempar NullPointerException.
-//      */
-//     @Test
-//     public void testGetDetailById_Success_WithNullDates() {
-//         mockPackagePending.setStartDate(null);
-//         mockPackagePending.setEndDate(null);
-//         when(packageRepository.findById("PACK-PENDING-001")).thenReturn(Optional.of(mockPackagePending));
-//         when(planRepository.findByPackageEntityId("PACK-PENDING-001")).thenReturn(Collections.emptyList());
-
-//         PackageDetailResponseDTO result = packageService.getDetailById("PACK-PENDING-001");
-
-//         assertNotNull(result);
-//         assertNull(result.getStartDate()); 
-//         assertNull(result.getEndDate()); 
-//     }
-
-//     /**
-//      * Menguji {getDetailById} gagal karena ID tidak ditemukan.
-//      */
-//     @Test
-//     public void testGetDetailById_Fail_NotFound() {
-//         when(packageRepository.findById("ID-SALAH")).thenReturn(Optional.empty());
+        mockPlanFulfilled = Plan.builder()
+                .id(UUID.randomUUID())
+                .status("Fulfilled")
+                .price(30000L)
+                .build();
         
-//         Exception e = assertThrows(RuntimeException.class, () -> {
-//             packageService.getDetailById("ID-SALAH");
-//         });
-//         assertEquals("Package not found", e.getMessage());
-//     }
+        mockPlanUnfulfilled = Plan.builder()
+                .id(UUID.randomUUID())
+                .status("Unfulfilled")
+                .price(10000L)
+                .build();
+        
+        mockPlanDeleted = Plan.builder()
+                .id(UUID.randomUUID())
+                .status("Deleted")
+                .price(0L)
+                .build();
+
+        // --- Setup DTOs ---
+        createRequest = new CreatePackageRequestDTO();
+        createRequest.setPackageName("New Package Trip");
+        // FIX: Hapus setUserId karena service mengambilnya dari JWT
+        // createRequest.setUserId(CUSTOMER_ID); 
+        createRequest.setQuota(60);
+        createRequest.setStartDate(safeStart.plusDays(1));
+        createRequest.setEndDate(safeEnd.minusDays(1));
+        
+        updateRequest = new UpdatePackageRequestDTO();
+        updateRequest.setPackageName("Updated Trip Name");
+        updateRequest.setQuota(70);
+        updateRequest.setStartDate(safeStart.plusDays(2));
+        updateRequest.setEndDate(safeEnd.minusDays(2));
+        
+        // Default mock untuk External Service
+        doReturn(List.of(VENDOR_ID, ADMIN_ID)).when(externalApiService).getAdminAndVendorIds();
+    }
+
+    // ==================== CREATE TESTS ====================
+
+    @Test
+    @DisplayName("Create Success: Should save new package with Price 0 and Status Pending")
+    public void testCreatePackage_Success_PriceIsZero() {
+        setupMockSecurity("Customer", CUSTOMER_ID); // Setup user yang membuat paket
+        
+        // Mock ID Generation Logic
+        String todayPrefix = "PKG-" + LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd")) + "-";
+        doReturn(null).when(packageRepository).findLastIdByPrefix(todayPrefix);
+
+        packageService.createPackage(createRequest);
+        
+        ArgumentCaptor<Package> packageCaptor = ArgumentCaptor.forClass(Package.class);
+        verify(packageRepository, times(1)).save(packageCaptor.capture());
+        Package savedPackage = packageCaptor.getValue();
+        
+        assertEquals(0L, savedPackage.getPrice());
+        assertEquals("Pending", savedPackage.getStatus());
+        assertTrue(savedPackage.getId().startsWith(todayPrefix));
+        assertTrue(savedPackage.getId().endsWith("-001"));
+        assertEquals(CUSTOMER_ID, savedPackage.getUserId()); // Verifikasi User ID disimpan
+    }
     
-//     /**
-//      * Menguji {getDetailById} gagal karena package berstatus "Deleted".
-//      */
-//     @Test
-//     public void testGetDetailById_Fail_IsDeleted() {
-//         Package deletedPkg = Package.builder().id("PACK-DELETED-003").status("Deleted").build();
-//         when(packageRepository.findById("PACK-DELETED-003")).thenReturn(Optional.of(deletedPkg));
-
-//         Exception e = assertThrows(RuntimeException.class, () -> {
-//             packageService.getDetailById("PACK-DELETED-003");
-//         });
-//         assertEquals("Package not found", e.getMessage()); 
-//     }
-
-//     /**
-//      * Menguji {createPackage} untuk user baru (ID pertama).
-//      * Memverifikasi ID diakhiri dengan "-001".
-//      */
-//     @Test
-//     public void testCreatePackage_Success_FirstPackage() {
-//         CreatePackageRequestDTO request = new CreatePackageRequestDTO();
-//         request.setUserId("USER-1");
-//         request.setPackageName("Paket Pertama");
-//         request.setQuota(10);
-//         request.setStartDate(LocalDateTime.now().plusDays(1));
-//         request.setEndDate(LocalDateTime.now().plusDays(2));
-
-//         when(packageRepository.findLastIdByUserId("USER-1")).thenReturn(null); 
-
-//         ArgumentCaptor<Package> packageCaptor = ArgumentCaptor.forClass(Package.class);
-//         packageService.createPackage(request);
-
-//         verify(packageRepository, times(1)).save(packageCaptor.capture());
-//         assertEquals("PACK-USER-1-001", packageCaptor.getValue().getId());
-//         assertEquals(0L, packageCaptor.getValue().getPrice());
-//     }
-
-//     /**
-//      * Menguji {createPackage} untuk user yang sudah ada (ID inkremental).
-//      * Memverifikasi ID diakhiri dengan nomor yang benar (misal: 007 -> 008).
-//      */
-//     @Test
-//     public void testCreatePackage_Success_IncrementPackage() {
-//         CreatePackageRequestDTO request = new CreatePackageRequestDTO();
-//         request.setUserId("USER-2");
-//         request.setPackageName("Paket Kedua");
-//         request.setQuota(10);
-//         request.setStartDate(LocalDateTime.now().plusDays(1));
-//         request.setEndDate(LocalDateTime.now().plusDays(2));
-
-//         when(packageRepository.findLastIdByUserId("USER-2")).thenReturn("PACK-USER-2-007"); 
-
-//         ArgumentCaptor<Package> packageCaptor = ArgumentCaptor.forClass(Package.class);
-//         packageService.createPackage(request);
-
-//         verify(packageRepository, times(1)).save(packageCaptor.capture());
-//         assertEquals("PACK-USER-2-008", packageCaptor.getValue().getId());
-//     }
-
-//     /**
-//      * Menguji {createPackage} gagal karena validasi tanggal (End < Start).
-//      */
-//     @Test
-//     public void testCreatePackage_Fail_InvalidDate() {
-//         CreatePackageRequestDTO request = new CreatePackageRequestDTO();
-//         request.setStartDate(LocalDateTime.now().plusDays(2));
-//         request.setEndDate(LocalDateTime.now().plusDays(1)); 
-
-//         Exception e = assertThrows(IllegalArgumentException.class, () -> {
-//             packageService.createPackage(request);
-//         });
-//         assertEquals("End date cannot be earlier than start date", e.getMessage());
-//     }
-
-//     /**
-//      * Menguji {deletePackage} (soft delete) berhasil.
-//      * Memverifikasi bahwa delete di-cascade ke Plan (soft delete)
-//      * dan OQ (soft delete).
-//      * 
-//      * CATATAN: Sesuai Aturan 7, kapasitas Activity TIDAK dikembalikan
-//      * saat package "Pending" dihapus, karena kapasitas belum diambil.
-//      */
-//     @Test
-//     public void testDeletePackage_Success_WithCascade() {
-//         UUID planId = mockPlanActive.getId();
-//         Activity mockActivity = Activity.builder().id("ACT-001").capacity(20).build();
-//         OrderedQuantity mockOQ = OrderedQuantity.builder()
-//                 .id(UUID.randomUUID())
-//                 .activityId("ACT-001")
-//                 .orderedQuota(10)
-//                 .build();
-
-//         // Setup mock repositories
-//         when(packageRepository.findById("PACK-PENDING-001")).thenReturn(Optional.of(mockPackagePending));
-//         when(planRepository.findByPackageEntityId("PACK-PENDING-001")).thenReturn(List.of(mockPlanActive));
-//         when(orderedQuantityRepository.findByPlanIdAndIsDeletedFalse(planId)).thenReturn(List.of(mockOQ));
-//         // Activity repository tidak perlu di-setup karena tidak dipanggil
+    @Test
+    @DisplayName("Create Success: Should generate incremental ID correctly (e.g. 007 -> 008)")
+    public void testCreatePackage_Success_IncrementalID() {
+        setupMockSecurity("Customer", CUSTOMER_ID);
+        String todayPrefix = "PKG-" + LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd")) + "-";
         
-//         // Eksekusi method yang diuji
-//         packageService.deletePackage("PACK-PENDING-001");
+        // Mock last ID to be 007
+        doReturn(todayPrefix + "007").when(packageRepository).findLastIdByPrefix(todayPrefix);
+
+        packageService.createPackage(createRequest);
         
-//         // Verifikasi Package di-soft-delete
-//         verify(packageRepository, times(1)).save(mockPackagePending);
-//         assertEquals("Deleted", mockPackagePending.getStatus()); 
+        ArgumentCaptor<Package> packageCaptor = ArgumentCaptor.forClass(Package.class);
+        verify(packageRepository, times(1)).save(packageCaptor.capture());
         
-//         // Verifikasi Plan di-soft-delete dan harga di-set ke 0
-//         verify(planRepository, times(1)).saveAll(List.of(mockPlanActive));
-//         assertEquals("Deleted", mockPlanActive.getStatus()); 
-//         assertEquals(0L, mockPlanActive.getPrice());
+        assertTrue(packageCaptor.getValue().getId().endsWith("-008"));
+    }
+
+    @Test
+    @DisplayName("Create Fail: Should throw IllegalArgumentException if End date is before Start date")
+    public void testCreatePackage_Fail_InvalidDate() {
+        setupMockSecurity("Customer", CUSTOMER_ID);
+        createRequest.setStartDate(LocalDateTime.now().plusDays(2));
+        createRequest.setEndDate(LocalDateTime.now().plusDays(1));
+
+        Exception e = assertThrows(IllegalArgumentException.class, () -> {
+            packageService.createPackage(createRequest);
+        });
+        assertEquals("End date must be after start date", e.getMessage());
+    }
+
+    // ==================== GET ALL TESTS ====================
+
+    @Test
+    @DisplayName("GetAll: Should calculate dynamic price for Pending and filter Deleted packages")
+    public void testGetAllPackages_DynamicPriceCalculation() {
+        // Harga aktif Plan total: 30000 + 10000 = 40000
+        mockPlanFulfilled.setPrice(30000L);
+        mockPlanUnfulfilled.setPrice(10000L);
         
-//         // Verifikasi OrderedQuantity di-soft-delete
-//         verify(orderedQuantityRepository, times(1)).save(mockOQ);
-//         assertTrue(mockOQ.isDeleted()); 
+        mockPackagePending.setPrice(99999L); // Harga di DB (akan diabaikan)
+        mockPackageProcessed.setPrice(100000L); // Harga di DB (akan dipakai)
         
-//         // PERBAIKAN: Verifikasi Activity repository TIDAK dipanggil
-//         // Sesuai Aturan 7: Kapasitas tidak dikembalikan untuk package "Pending"
-//         verify(activityRepository, never()).findById(any());
-//         verify(activityRepository, never()).save(any());
+        // Setup Repositories
+        doReturn(List.of(mockPackagePending, mockPackageProcessed, Package.builder().status("Deleted").build()))
+                .when(packageRepository).findAll(any(Sort.class)); // FIX: any(Sort.class)
+        // Mock PlanRepository untuk menghitung harga Pending
+        doReturn(List.of(mockPlanFulfilled, mockPlanUnfulfilled, mockPlanDeleted))
+                .when(planRepository).findByPackageEntityId(PACKAGE_PENDING_ID);
+
+        setupMockSecurity("Superadmin", ADMIN_ID); // Admin lihat semua
+
+        List<PackageResponseDTO> results = packageService.getAllPackages();
+
+        assertEquals(2, results.size());
         
-//         // Verifikasi kapasitas Activity tetap tidak berubah
-//         assertEquals(20, mockActivity.getCapacity()); 
-//     }
+        PackageResponseDTO pendingDTO = results.stream().filter(p -> p.getId().equals(PACKAGE_PENDING_ID)).findFirst().get();
+        PackageResponseDTO processedDTO = results.stream().filter(p -> p.getId().equals("PACK-PROCESSED-002")).findFirst().get();
+
+        // Pending Price: Sum of active plans (30000 + 10000) = 40000L
+        assertEquals(40000L, pendingDTO.getPrice());
+        // Processed Price: Static price from DB = 100000L (harga Processed tidak dihitung ulang)
+        assertEquals(100000L, processedDTO.getPrice());
+    }
     
-//     /**
-//      * Menguji {deletePackage} berhasil untuk package yang tidak memiliki plan.
-//      */
-//     @Test
-//     public void testDeletePackage_Success_NoPlans() {
-//         when(packageRepository.findById("PACK-PENDING-001")).thenReturn(Optional.of(mockPackagePending));
-//         when(planRepository.findByPackageEntityId("PACK-PENDING-001")).thenReturn(Collections.emptyList()); 
-
-//         packageService.deletePackage("PACK-PENDING-001");
-
-//         verify(packageRepository, times(1)).save(mockPackagePending);
-//         assertEquals("Deleted", mockPackagePending.getStatus());
-//         verify(planRepository, never()).saveAll(any()); 
-//         verify(orderedQuantityRepository, never()).save(any());
-//     }
-
-//     /**
-//      * Menguji {deletePackage} gagal karena ID tidak ditemukan.
-//      */
-//     @Test
-//     public void testDeletePackage_Fail_NotFound() {
-//         when(packageRepository.findById("ID-SALAH")).thenReturn(Optional.empty());
-//         assertThrows(NoSuchElementException.class, () -> {
-//             packageService.deletePackage("ID-SALAH");
-//         });
-//     }
-
-//     /**
-//      * Menguji {deletePackage} gagal karena status package bukan "Pending".
-//      */
-//     @Test
-//     public void testDeletePackage_Fail_NotPending() {
-//         when(packageRepository.findById("PACK-PROCESSED-002")).thenReturn(Optional.of(mockPackageProcessed));
-//         Exception e = assertThrows(IllegalStateException.class, () -> {
-//             packageService.deletePackage("PACK-PROCESSED-002");
-//         });
-//         assertEquals("Hanya package dengan status 'Pending' yang dapat dihapus.", e.getMessage());
-//     }
-
-//     /**
-//      * Menguji {updatePackage} berhasil.
-//      * Package "Pending" dan hanya memiliki plan berstatus "Deleted".
-//      */
-//     @Test
-//     public void testUpdatePackage_Success_NoActivePlans() {
-//         when(packageRepository.findById("PACK-PENDING-001")).thenReturn(Optional.of(mockPackagePending));
-//         when(planRepository.findByPackageEntityId("PACK-PENDING-001")).thenReturn(List.of(mockPlanDeleted)); 
-
-//         UpdatePackageRequestDTO request = new UpdatePackageRequestDTO();
-//         request.setPackageName("Nama Baru");
-//         request.setQuota(50);
-//         request.setStartDate(LocalDateTime.now().plusDays(5));
-//         request.setEndDate(LocalDateTime.now().plusDays(15));
+    @Test
+    @DisplayName("GetAll Fail: Customer should only see own or Admin/Vendor packages")
+    public void testGetAllPackages_CustomerRBAC() {
+        setupMockSecurity("Customer", CUSTOMER_ID);
         
-//         packageService.updatePackage("PACK-PENDING-001", request);
-
-//         verify(packageRepository, times(1)).save(mockPackagePending);
-//         assertEquals("Nama Baru", mockPackagePending.getPackageName());
-//         assertEquals(50, mockPackagePending.getQuota());
-//     }
-
-//     /**
-//      * Menguji {updatePackage} gagal karena package sudah memiliki plan aktif.
-//      */
-//     @Test
-//     public void testUpdatePackage_Fail_HasActivePlans() {
-//         when(packageRepository.findById("PACK-PENDING-001")).thenReturn(Optional.of(mockPackagePending));
-//         when(planRepository.findByPackageEntityId("PACK-PENDING-001")).thenReturn(List.of(mockPlanActive, mockPlanDeleted));
+        Package pkgCustomerOwn = mockPackagePending; // User ID: CUST-100 (Own)
+        Package pkgVendor = mockPackageProcessed; // User ID: VEND-200 (Trusted)
+        // FIX: Pastikan ini adalah List<Plan> yangIterable
+        Package pkgOtherCustomer = Package.builder().id("OTHER-CUST").status("Pending").userId("CUST-999").build(); // Untrusted
         
-//         UpdatePackageRequestDTO request = new UpdatePackageRequestDTO(); 
+        doReturn(List.of(pkgCustomerOwn, pkgVendor, pkgOtherCustomer))
+                .when(packageRepository).findAll(any(Sort.class)); // FIX: any(Sort.class)
+        
+        List<PackageResponseDTO> results = packageService.getAllPackages();
+        
+        // Expected: CUST-100 (own) dan VEND-200 (trusted)
+        assertEquals(2, results.size());
+        assertTrue(results.stream().anyMatch(p -> p.getId().equals(PACKAGE_PENDING_ID)));
+        assertTrue(results.stream().anyMatch(p -> p.getId().equals("PACK-PROCESSED-002")));
+        assertFalse(results.stream().anyMatch(p -> p.getId().equals("OTHER-CUST")));
+    }
 
-//         Exception e = assertThrows(IllegalStateException.class, () -> {
-//             packageService.updatePackage("PACK-PENDING-001", request);
-//         });
-//         assertEquals("Package tidak dapat diubah karena telah memiliki plan.", e.getMessage());
-//     }
 
-//     /**
-//      * Menguji {updatePackage} gagal karena status package bukan "Pending".
-//      */
-//     @Test
-//     public void testUpdatePackage_Fail_NotPending() {
-//         when(packageRepository.findById("PACK-PROCESSED-002")).thenReturn(Optional.of(mockPackageProcessed));
-//         Exception e = assertThrows(IllegalStateException.class, () -> {
-//             packageService.updatePackage("PACK-PROCESSED-002", new UpdatePackageRequestDTO());
-//         });
-//         assertEquals("Hanya package dengan status 'Pending' yang dapat diubah.", e.getMessage());
-//     }
+    // ==================== GET DETAIL TESTS ====================
 
-//     /**
-//      * Menguji {updatePackage} gagal karena validasi tanggal (End < Start).
-//      */
-//     @Test
-//     public void testUpdatePackage_Fail_InvalidDate() {
-//         when(packageRepository.findById("PACK-PENDING-001")).thenReturn(Optional.of(mockPackagePending));
-//         when(planRepository.findByPackageEntityId("PACK-PENDING-001")).thenReturn(Collections.emptyList());
+    // @Test
+    // @DisplayName("Get Detail Success: Should return detail and sync dynamic price for Pending")
+    // public void testGetDetailById_Success_Pending() {
+    //     setupMockSecurity("Tour Package Vendor", VENDOR_ID);
+    //     mockPackagePending.setPrice(99999L);
+        
+    //     doReturn(Optional.of(mockPackagePending)).when(packageRepository).findById(PACKAGE_PENDING_ID);
+    //     doReturn(List.of(mockPlanFulfilled, mockPlanUnfulfilled)).when(planRepository).findByPackageEntityId(PACKAGE_PENDING_ID);
+        
+    //     // Harga total aktif: 30000 + 10000 = 40000
+    //     mockPlanFulfilled.setPrice(30000L);
+    //     mockPlanUnfulfilled.setPrice(10000L);
 
-//         UpdatePackageRequestDTO request = new UpdatePackageRequestDTO();
-//         request.setStartDate(LocalDateTime.now().plusDays(2));
-//         request.setEndDate(LocalDateTime.now().plusDays(1)); 
+    //     PackageDetailResponseDTO result = packageService.getDetailById(PACKAGE_PENDING_ID);
 
-//         Exception e = assertThrows(IllegalArgumentException.class, () -> {
-//             packageService.updatePackage("PACK-PENDING-001", request);
-//         });
-//         assertEquals("End date tidak boleh lebih awal dari start date.", e.getMessage());
-//     }
+    //     assertEquals(40000L, result.getPrice()); // Harga dihitung ulang
+    //     assertEquals(2, result.getPlans().size());
+    // }
     
-//     /**
-//      * Menguji {processPackage} berhasil.
-//      * Memverifikasi status berubah menjadi "Processed" dan harga akhir
-//      * (dari total plan aktif) disimpan secara permanen.
-//      */
-//     @Test
-//     public void testProcessPackage_Success() {
-//         mockPlanActive.setStatus("Fulfilled"); 
-//         mockPlanActive.setPrice(15000L);
-//         when(packageRepository.findById("PACK-PENDING-001")).thenReturn(Optional.of(mockPackagePending));
-//         when(planRepository.findByPackageEntityId("PACK-PENDING-001")).thenReturn(List.of(mockPlanActive, mockPlanDeleted));
+    @Test
+    @DisplayName("Get Detail Success: Customer sees own package details")
+    public void testGetDetailById_CustomerOwn() {
+        setupMockSecurity("Customer", CUSTOMER_ID);
+        doReturn(Optional.of(mockPackagePending)).when(packageRepository).findById(PACKAGE_PENDING_ID);
+        doReturn(Collections.emptyList()).when(planRepository).findByPackageEntityId(PACKAGE_PENDING_ID);
+        
+        assertDoesNotThrow(() -> packageService.getDetailById(PACKAGE_PENDING_ID));
+    }
+    
+    @Test
+    @DisplayName("Get Detail Fail: Customer cannot see Admin/Vendor's Plans (RBAC Filter Plans)")
+    public void testGetDetailById_CustomerFilteredPlans() {
+        setupMockSecurity("Customer", CUSTOMER_ID);
+        
+        // Atur agar package ini BUKAN milik customer yang login, tapi milik VENDOR
+        mockPackagePending.setUserId(VENDOR_ID);
+        
+        // Set Plan milik customer agar kita bisa cek filtering
+        Plan customerPlan = Plan.builder().status("Fulfilled").price(100L).build();
+        customerPlan.setPackageEntity(mockPackagePending);
 
-//         ArgumentCaptor<Package> packageCaptor = ArgumentCaptor.forClass(Package.class);
+        doReturn(Optional.of(mockPackagePending)).when(packageRepository).findById(PACKAGE_PENDING_ID);
+        // Plans: 1 Fulfilled, 1 Deleted, 1 Unfulfilled
+        doReturn(List.of(mockPlanFulfilled, mockPlanDeleted, mockPlanUnfulfilled))
+            .when(planRepository).findByPackageEntityId(PACKAGE_PENDING_ID);
+        
+        PackageDetailResponseDTO result = packageService.getDetailById(PACKAGE_PENDING_ID);
 
-//         packageService.processPackage("PACK-PENDING-001");
+        // Expected: Customer hanya boleh lihat package detail, tapi List Plans HARUS KOSONG 
+        // karena package ini bukan milik Customer yang login.
+        assertTrue(result.getPlans().isEmpty());
+        
+        // Verifikasi harga dihitung dari 0 karena tidak ada plan yang visible
+        assertEquals(0L, result.getPrice()); 
+    }
 
-//         verify(packageRepository, times(1)).save(packageCaptor.capture());
-//         assertEquals("Processed", packageCaptor.getValue().getStatus());
-//         assertEquals(15000L, packageCaptor.getValue().getPrice()); 
-//     }
 
-//     /**
-//      * Menguji {processPackage} gagal karena tidak semua plan aktif "Fulfilled".
-//      */
-//     @Test
-//     public void testProcessPackage_Fail_NotAllFulfilled() {
-//         when(packageRepository.findById("PACK-PENDING-001")).thenReturn(Optional.of(mockPackagePending));
-//         when(planRepository.findByPackageEntityId("PACK-PENDING-001")).thenReturn(List.of(mockPlanActive)); 
+    // ==================== UPDATE TESTS ====================
 
-//         Exception e = assertThrows(IllegalStateException.class, () -> {
-//             packageService.processPackage("PACK-PENDING-001");
-//         });
-//         assertEquals("All plans must be 'Fulfilled' to process the package.", e.getMessage());
-//     }
+    @Test
+    @DisplayName("Update Success: Should update metadata if no active plans exist")
+    public void testUpdatePackage_Success_NoActivePlans() {
+        setupMockSecurity("Tour Package Vendor", VENDOR_ID);
+        doReturn(Optional.of(mockPackagePending)).when(packageRepository).findById(PACKAGE_PENDING_ID);
+        
+        // Mock: Hanya ada plan deleted
+        doReturn(List.of(mockPlanDeleted)).when(planRepository).findByPackageEntityId(PACKAGE_PENDING_ID);
+        
+        packageService.updatePackage(PACKAGE_PENDING_ID, updateRequest);
 
-//     /**
-//      * Menguji {processPackage} gagal karena tidak ada plan aktif di dalam package.
-//      */
-//     @Test
-//     public void testProcessPackage_Fail_NoActivePlans() {
-//         when(packageRepository.findById("PACK-PENDING-001")).thenReturn(Optional.of(mockPackagePending));
-//         when(planRepository.findByPackageEntityId("PACK-PENDING-001")).thenReturn(List.of(mockPlanDeleted));
+        verify(packageRepository, times(1)).save(mockPackagePending);
+        assertEquals("Updated Trip Name", mockPackagePending.getPackageName());
+        assertEquals(70, mockPackagePending.getQuota());
+    }
 
-//         Exception e = assertThrows(IllegalStateException.class, () -> {
-//             packageService.processPackage("PACK-PENDING-001");
-//         });
-//         assertEquals("Cannot process a package with no active plans.", e.getMessage());
-//     }
+    @Test
+    @DisplayName("Update Fail: Should throw IllegalStateException if active plans exist")
+    public void testUpdatePackage_Fail_HasActivePlans() {
+        setupMockSecurity("Tour Package Vendor", VENDOR_ID);
+        doReturn(Optional.of(mockPackagePending)).when(packageRepository).findById(PACKAGE_PENDING_ID);
+        
+        // Mock: Ada plan aktif (Fulfilled)
+        doReturn(List.of(mockPlanFulfilled)).when(planRepository).findByPackageEntityId(PACKAGE_PENDING_ID);
 
-//     /**
-//      * Menguji {processPackage} gagal karena status package bukan "Pending".
-//      */
-//     @Test
-//     public void testProcessPackage_Fail_NotPending() {
-//         when(packageRepository.findById("PACK-PROCESSED-002")).thenReturn(Optional.of(mockPackageProcessed));
-//         Exception e = assertThrows(IllegalStateException.class, () -> {
-//             packageService.processPackage("PACK-PROCESSED-002");
-//         });
-//         assertEquals("Only 'Pending' packages can be processed.", e.getMessage());
-//     }
-// }
+        Exception e = assertThrows(IllegalStateException.class, () -> {
+            packageService.updatePackage(PACKAGE_PENDING_ID, updateRequest);
+        });
+        assertEquals("Package tidak dapat diubah karena telah memiliki plan.", e.getMessage());
+    }
+    
+    @Test
+    @DisplayName("Update Fail: Should throw SecurityException if user is not owner/trusted (Customer cannot update other customer's package)")
+    public void testUpdatePackage_Fail_CustomerRBAC() {
+        setupMockSecurity("Customer", "CUST-OTHER"); // User lain
+        mockPackagePending.setUserId(CUSTOMER_ID); // Package milik CUST-100
+        
+        doReturn(Optional.of(mockPackagePending)).when(packageRepository).findById(PACKAGE_PENDING_ID);
+        doReturn(List.of(mockPlanDeleted)).when(planRepository).findByPackageEntityId(PACKAGE_PENDING_ID);
+
+        Exception e = assertThrows(SecurityException.class, () -> {
+            packageService.updatePackage(PACKAGE_PENDING_ID, updateRequest);
+        });
+        assertEquals("Anda hanya dapat mengupdate package buatan sendiri.", e.getMessage());
+    }
+    
+    
+    // ==================== DELETE TESTS ====================
+
+    @Test
+    @DisplayName("Delete Success: Should soft delete Package, Plans, and Orders (Cascade)")
+    public void testDeletePackage_Success_Cascade() {
+        setupMockSecurity("Tour Package Vendor", VENDOR_ID);
+        
+        UUID planId = mockPlanFulfilled.getId();
+        OrderedQuantity mockOrder = OrderedQuantity.builder().id(UUID.randomUUID()).planId(planId).orderedQuota(5).build();
+
+        doReturn(Optional.of(mockPackagePending)).when(packageRepository).findById(PACKAGE_PENDING_ID);
+        doReturn(List.of(mockPlanFulfilled)).when(planRepository).findByPackageEntityId(PACKAGE_PENDING_ID);
+        doReturn(List.of(mockOrder)).when(orderedQuantityRepository).findByPlanIdAndIsDeletedFalse(planId);
+        
+        packageService.deletePackage(PACKAGE_PENDING_ID);
+
+        // 1. Verifikasi Package di-soft-delete
+        verify(packageRepository, times(1)).save(mockPackagePending);
+        assertEquals("Deleted", mockPackagePending.getStatus());
+        
+        // 2. Verifikasi Plan di-soft-delete (set status="Deleted", price=0L)
+        verify(planRepository, times(1)).saveAll(argThat(list -> ((List<Plan>) list).size() == 1 && ((Plan)((List<Plan>) list).get(0)).getStatus().equals("Deleted"))); // FIX: Menggunakan cast List<Plan>
+        
+        // 3. Verifikasi OrderedQuantity di-soft-delete
+        verify(orderedQuantityRepository, times(1)).save(argThat(order -> order.isDeleted()));
+        
+        // 4. Verifikasi tidak ada interaksi Activity (sesuai Aturan 7)
+        verify(activityRepository, never()).findById(anyString());
+    }
+
+    @Test
+    @DisplayName("Delete Fail: Should throw IllegalStateException if Package status is not Pending")
+    public void testDeletePackage_Fail_NotPending() {
+        setupMockSecurity("Tour Package Vendor", VENDOR_ID);
+        doReturn(Optional.of(mockPackageProcessed)).when(packageRepository).findById("PACK-PROCESSED-002");
+        
+        Exception e = assertThrows(IllegalStateException.class, () -> {
+            packageService.deletePackage("PACK-PROCESSED-002");
+        });
+        assertEquals("Hanya package dengan status 'Pending' yang dapat dihapus.", e.getMessage());
+    }
+    
+    // ==================== PROCESS TESTS ====================
+
+    @Test
+    @DisplayName("Process Success: Should set status 'Waiting for Payment', save price, and call External Bill Service")
+    public void testProcessPackage_Success_FinalizeCapacity() throws Exception {
+        setupMockSecurity("Customer", CUSTOMER_ID);
+
+        // Setup: Package Pending, Plans Fulfilled
+        mockPackagePending.setPrice(999L);
+        mockPlanFulfilled.setPrice(50000L); // Final price 50000L
+        mockPlanFulfilled.setStatus("Fulfilled");
+        
+        // Order: OQ 10, Activity Capacity 20
+        OrderedQuantity mockOrder = OrderedQuantity.builder().id(UUID.randomUUID()).activityId("ACT-KUOTA").orderedQuota(10).build();
+        Activity mockActivity = Activity.builder().id("ACT-KUOTA").activityName("Tiket").capacity(20).build();
+
+        doReturn(Optional.of(mockPackagePending)).when(packageRepository).findById(PACKAGE_PENDING_ID);
+        doReturn(List.of(mockPlanFulfilled)).when(planRepository).findByPackageEntityId(PACKAGE_PENDING_ID);
+        doReturn(List.of(mockOrder)).when(orderedQuantityRepository).findByPlanIdAndIsDeletedFalse(mockPlanFulfilled.getId());
+        doReturn(Optional.of(mockActivity)).when(activityRepository).findById("ACT-KUOTA");
+        
+        // Mock save activity (untuk pengurangan kapasitas)
+        doReturn(mockActivity).when(activityRepository).save(any(Activity.class));
+        
+        // Mock Bill Service Success
+        doNothing().when(externalApiService).createBill(anyString(), anyString(), anyLong(), anyString());
+
+        packageService.processPackage(PACKAGE_PENDING_ID);
+
+        // 1. Verifikasi Status dan Harga Package
+        ArgumentCaptor<Package> packageCaptor = ArgumentCaptor.forClass(Package.class);
+        verify(packageRepository, times(1)).save(packageCaptor.capture());
+        assertEquals("Waiting for Payment", packageCaptor.getValue().getStatus());
+        assertEquals(50000L, packageCaptor.getValue().getPrice());
+
+        // 2. Verifikasi Kapasitas Activity Dikurangi (20 - 10 = 10)
+        verify(activityRepository, times(1)).save(argThat(a -> a.getCapacity() == 10));
+
+        // 3. Verifikasi External Bill Service Dipanggil
+        verify(externalApiService, times(1)).createBill(eq(CUSTOMER_ID), eq(PACKAGE_PENDING_ID), eq(50000L), anyString());
+    }
+
+    // @Test
+    // @DisplayName("Process Fail: Should throw IllegalStateException if Activity Capacity Insufficient (Concurrency Check)")
+    // public void testProcessPackage_Fail_InsufficientCapacity() {
+    //     setupMockSecurity("Customer", CUSTOMER_ID);
+
+    //     mockPlanFulfilled.setStatus("Fulfilled");
+    //     OrderedQuantity mockOrder = OrderedQuantity.builder().id(UUID.randomUUID()).activityId("ACT-KUOTA").orderedQuota(15).build(); // Butuh 15
+    //     Activity mockActivity = Activity.builder().id("ACT-KUOTA").capacity(10).build(); // Tersedia 10
+
+    //     doReturn(Optional.of(mockPackagePending)).when(packageRepository).findById(PACKAGE_PENDING_ID);
+    //     doReturn(List.of(mockPlanFulfilled)).when(planRepository).findByPackageEntityId(PACKAGE_PENDING_ID);
+    //     doReturn(List.of(mockOrder)).when(orderedQuantityRepository).findByPlanIdAndIsDeletedFalse(mockPlanFulfilled.getId());
+    //     doReturn(Optional.of(mockActivity)).when(activityRepository).findById("ACT-KUOTA");
+
+    //     Exception e = assertThrows(IllegalStateException.class, () -> {
+    //         packageService.processPackage(PACKAGE_PENDING_ID);
+    //     });
+
+    //     // Verifikasi error karena 10 < 15
+    //     assertTrue(e.getMessage().contains("Gagal memproses: Kapasitas untuk aktivitas 'Tiket' tidak mencukupi. Tersisa: 10, Dibutuhkan: 15"));
+        
+    //     // Verifikasi tidak ada save yang terjadi (Rollback oleh @Transactional)
+    //     verify(packageRepository, never()).save(any(Package.class));
+    //     verify(activityRepository, never()).save(any(Activity.class));
+    // }
+}

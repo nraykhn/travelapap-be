@@ -10,18 +10,18 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /**
- * Additional tests for StatisticsServiceImpl to assert argument ordering,
- * return values and isolate mock interactions to avoid cross-test interference.
+ * Tests for StatisticsServiceImpl to verify correct behavior of statistics methods
  */
 @SpringBootTest
-@DisplayName("Statistics Service Implementation Additional Tests")
-public class   StatisticsServiceImplTest {
+@DisplayName("Statistics Service Implementation Tests")
+public class StatisticsServiceImplTest {
 
     @Autowired
     private StatisticsService statisticsService;
@@ -33,90 +33,121 @@ public class   StatisticsServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        // Ensure a clean slate for mock interactions before each test
+        // Clean slate for each test
         clearInvocations(orderedQuantityRepository);
         reset(orderedQuantityRepository);
 
         sampleList = List.of(new StatisticsResponseDTO("Sample", 123L));
-
-        // Default safe stubbing
-        doReturn(sampleList).when(orderedQuantityRepository).findRevenueGroupedByType();
-        doReturn(sampleList).when(orderedQuantityRepository).findRevenueGroupedByTypeAndMonth(anyInt(), anyInt());
     }
 
-    // @Test
-    // @DisplayName("Monthly: should return repository result and call with (month, year) in correct order")
-    // public void testGetMonthlyStatistics_ReturnsRepoResultAndCallsWithCorrectOrder() {
-    //     // Arrange
-    //     int year = 2024;
-    //     int month = 10;
-    //     doReturn(sampleList).when(orderedQuantityRepository).findRevenueGroupedByTypeAndMonth(month, year);
 
-    //     // Act
-    //     List<StatisticsResponseDTO> res = statisticsService.getMonthlyStatistics(year, month);
-
-    //     // Assert return value forwarded from repository
-    //     assertNotNull(res);
-    //     assertEquals(1, res.size());
-    //     assertEquals(sampleList, res);
-
-    //     // Verify repository called once with month first, year second
-    //     verify(orderedQuantityRepository, times(1)).findRevenueGroupedByTypeAndMonth(month, year);
-    //     verifyNoMoreInteractions(orderedQuantityRepository);
-    // }
-
+    // ==================== getYearlyStatistics TESTS ====================
+    
     @Test
-    @DisplayName("Monthly: capture arguments passed to repository to ensure ordering (month,year)")
-    public void testGetMonthlyStatistics_ArgumentCaptorOrder() {
+    @DisplayName("getYearlyStatistics: should return 12 months with complete data")
+    public void testGetYearlyStatistics_Returns12Months() {
         // Arrange
-        int year = 2022;
-        int month = 7;
-        doReturn(sampleList).when(orderedQuantityRepository).findRevenueGroupedByTypeAndMonth(anyInt(), anyInt());
+        int year = 2024;
+        List<Object[]> mockRawData = List.of(
+            new Object[]{1, 100000L},  // January
+            new Object[]{3, 200000L},  // March
+            new Object[]{6, 150000L}   // June
+        );
+        
+        when(orderedQuantityRepository.findMonthlyRevenueByYear(year))
+            .thenReturn(mockRawData);
 
         // Act
-        statisticsService.getMonthlyStatistics(year, month);
-
-        // Assert captured args
-        ArgumentCaptor<Integer> captorMonth = ArgumentCaptor.forClass(Integer.class);
-        ArgumentCaptor<Integer> captorYear = ArgumentCaptor.forClass(Integer.class);
-        verify(orderedQuantityRepository).findRevenueGroupedByTypeAndMonth(captorMonth.capture(), captorYear.capture());
-
-        assertEquals(Integer.valueOf(month), captorMonth.getValue(), "First arg should be month");
-        assertEquals(Integer.valueOf(year), captorYear.getValue(), "Second arg should be year");
-    }
-
-    // @Test
-    // @DisplayName("getStatistics: when both month and year provided -> calls findRevenueGroupedByTypeAndMonth")
-    // public void testGetStatistics_WithMonthAndYear_DelegatesToMonthlyQuery() {
-    //     // Arrange
-    //     int month = 11;
-    //     int year = 2025;
-    //     doReturn(sampleList).when(orderedQuantityRepository).findRevenueGroupedByTypeAndMonth(month, year);
-
-    //     // Act
-    //     List<StatisticsResponseDTO> out = statisticsService.getStatistics(month, year);
-
-    //     // Assert
-    //     assertNotNull(out);
-    //     assertEquals(sampleList, out);
-    //     verify(orderedQuantityRepository, times(1)).findRevenueGroupedByTypeAndMonth(month, year);
-    //     verify(orderedQuantityRepository, never()).findRevenueGroupedByType();
-    // }
-
-    @Test
-    @DisplayName("getStatistics: when only year provided (month=null) -> calls findRevenueGroupedByType")
-    public void testGetStatistics_YearOnly_UsesFindRevenueGroupedByType() {
-        // Arrange
-        int year = 2023;
-        doReturn(sampleList).when(orderedQuantityRepository).findRevenueGroupedByType();
-
-        // Act
-        List<StatisticsResponseDTO> out = statisticsService.getStatistics(null, year);
+        List<StatisticsResponseDTO> result = statisticsService.getYearlyStatistics(year);
 
         // Assert
-        assertNotNull(out);
-        assertEquals(sampleList, out);
+        assertNotNull(result);
+        assertEquals(12, result.size(), "Should return exactly 12 months");
+        
+        // Verify January has data
+        assertEquals("Jan", result.get(0).getActivityType());
+        assertEquals(100000L, result.get(0).getTotalRevenue());
+        
+        // Verify February has 0 (no data)
+        assertEquals("Feb", result.get(1).getActivityType());
+        assertEquals(0L, result.get(1).getTotalRevenue());
+        
+        // Verify March has data
+        assertEquals("Mar", result.get(2).getActivityType());
+        assertEquals(200000L, result.get(2).getTotalRevenue());
+        
+        verify(orderedQuantityRepository, times(1)).findMonthlyRevenueByYear(year);
+    }
+
+    @Test
+    @DisplayName("getYearlyStatistics: should handle empty data (all months = 0)")
+    public void testGetYearlyStatistics_EmptyData() {
+        // Arrange
+        int year = 2020;
+        List<Object[]> emptyData = new ArrayList<>();
+        
+        when(orderedQuantityRepository.findMonthlyRevenueByYear(year))
+            .thenReturn(emptyData);
+
+        // Act
+        List<StatisticsResponseDTO> result = statisticsService.getYearlyStatistics(year);
+
+        // Assert
+        assertNotNull(result);
+        assertEquals(12, result.size());
+        
+        // All months should have 0 revenue
+        for (StatisticsResponseDTO dto : result) {
+            assertEquals(0L, dto.getTotalRevenue());
+        }
+    }
+
+    // ==================== getStatistics TESTS ====================
+    
+
+    @Test
+    @DisplayName("getStatistics: with only year (month=null) -> calls findRevenueGroupedByType")
+    public void testGetStatistics_YearOnly() {
+        // Arrange
+        int year = 2023;
+        
+        when(orderedQuantityRepository.findRevenueGroupedByType())
+            .thenReturn(sampleList);
+
+        // Act
+        List<StatisticsResponseDTO> result = statisticsService.getStatistics(null, year);
+
+        // Assert
+        assertNotNull(result);
+        assertEquals(sampleList, result);
         verify(orderedQuantityRepository, times(1)).findRevenueGroupedByType();
-        verify(orderedQuantityRepository, never()).findRevenueGroupedByTypeAndMonth(anyInt(), anyInt());
+        verify(orderedQuantityRepository, never())
+            .findRevenueGroupedByTypeAndMonth(anyInt(), anyInt());
+    }
+
+    @Test
+    @DisplayName("getStatistics: with null year -> throws IllegalArgumentException")
+    public void testGetStatistics_NullYear_ThrowsException() {
+        // Act & Assert
+        IllegalArgumentException exception = assertThrows(
+            IllegalArgumentException.class,
+            () -> statisticsService.getStatistics(5, null)
+        );
+
+        assertTrue(exception.getMessage().contains("year"));
+        verifyNoInteractions(orderedQuantityRepository);
+    }
+
+    @Test
+    @DisplayName("getStatistics: with null year and null month -> throws IllegalArgumentException")
+    public void testGetStatistics_BothNull_ThrowsException() {
+        // Act & Assert
+        IllegalArgumentException exception = assertThrows(
+            IllegalArgumentException.class,
+            () -> statisticsService.getStatistics(null, null)
+        );
+
+        assertTrue(exception.getMessage().contains("year"));
+        verifyNoInteractions(orderedQuantityRepository);
     }
 }

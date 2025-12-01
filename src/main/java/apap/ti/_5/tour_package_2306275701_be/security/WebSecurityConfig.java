@@ -64,6 +64,7 @@ public class WebSecurityConfig {
                 // 1. PUBLIC ENDPOINTS
                 // HANYA Root /api yang permitAll, JANGAN /api/**
                 .requestMatchers(HttpMethod.GET, "/api").permitAll() 
+                
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/api/locations/**").permitAll()
                 .requestMatchers("/api/user/create").permitAll()
@@ -154,6 +155,11 @@ public class WebSecurityConfig {
                 .requestMatchers(new AntPathRequestMatcher("/css/**")).permitAll()
                 .requestMatchers(new AntPathRequestMatcher("/js/**")).permitAll()
                 .requestMatchers(new AntPathRequestMatcher("/login")).permitAll()
+                .requestMatchers(
+                    "/v3/api-docs/**",
+                    "/swagger-ui/**",
+                    "/swagger-ui.html"
+                ).permitAll()
                 .anyRequest().authenticated()
             )
             .formLogin(form -> form

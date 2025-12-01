@@ -14,10 +14,11 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.core.Authentication;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.domain.Sort.Direction;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -27,8 +28,7 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @SpringBootTest
@@ -38,13 +38,12 @@ class ActivityServiceImplTest {
     @Autowired
     private ActivityService activityService;
 
-    // --- Mock Dependencies ---
     @MockBean private ActivityRepository activityRepository;
     @MockBean private OrderedQuantityRepository orderedQuantityRepository;
     @MockBean private JwtAuthenticationHelper jwtAuthenticationHelper;
-    @MockBean private Authentication mockAuth; // Mock global Authentication object
+    @MockBean private SecurityContext securityContext;
+    @MockBean private Authentication authentication;
 
-    // --- Global Mock Data ---
     private final String TEST_USER_ID = "VENDOR-ID-123";
     private final String TEST_ACTIVITY_ID = "ACT-20251201-001";
     private final LocalDateTime SAFE_START = LocalDateTime.now().plusDays(1);
@@ -56,7 +55,12 @@ class ActivityServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        // --- Setup Mock Entities/DTOs ---
+        clearInvocations(activityRepository, orderedQuantityRepository, jwtAuthenticationHelper);
+        
+        // Setup SecurityContext mock for all tests
+        SecurityContextHolder.setContext(securityContext);
+        when(securityContext.getAuthentication()).thenReturn(authentication);
+        
         mockActivity = Activity.builder()
                 .id(TEST_ACTIVITY_ID)
                 .activityName("Penerbangan Pagi")
@@ -68,7 +72,7 @@ class ActivityServiceImplTest {
                 .endDate(SAFE_END)
                 .startLocation("Jakarta")
                 .endLocation("Bali")
-                .userId(TEST_USER_ID)
+                .userId(TEST_USER_ID) // Default owner
                 .isDeleted(false)
                 .build();
         
@@ -97,41 +101,75 @@ class ActivityServiceImplTest {
     // ==================== GET ALL ACTIVITIES TESTS ====================
 
     @Test
-    @DisplayName("GET All: Should call repository with isDeleted=false specification by default")
+    @DisplayName("GET All: Should return all active activities by default")
     void testGetAllActivities_DefaultFilter() {
-        // Mock default user role untuk GET All
-        doReturn("Tour Package Vendor").when(jwtAuthenticationHelper).getRole(any(Authentication.class)); // FIX
-        doReturn(TEST_USER_ID).when(jwtAuthenticationHelper).getUserId(any(Authentication.class)); // FIX
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Tour Package Vendor");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
+        when(activityRepository.findAll(any(Specification.class), any(Sort.class)))
+            .thenReturn(List.of(mockActivity));
         
-        activityService.getAllActivities(null, null, null, null, null, null, null);
+        List<ActivityResponseDTO> result = activityService.getAllActivities(
+            null, null, null, null, null, null, null
+        );
         
+        assertNotNull(result);
+        assertEquals(1, result.size());
         verify(activityRepository, times(1)).findAll(any(Specification.class), any(Sort.class));
     }
 
-    // @Test
-    // @DisplayName("GET All: Should throw SecurityException if Customer tries to view deleted activities")
-    // void testGetAllActivities_CustomerViewsDeleted() {
-    //     // Setup role Customer
-    //     doReturn("Customer").when(jwtAuthenticationHelper).getRole(any(Authentication.class)); // FIX
-    //     doReturn(TEST_USER_ID).when(jwtAuthenticationHelper).getUserId(any(Authentication.class)); // FIX
+    @Test
+    @DisplayName("GET All: Should filter by activityType")
+    void testGetAllActivities_FilterByType() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Superadmin");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
+        when(activityRepository.findAll(any(Specification.class), any(Sort.class)))
+            .thenReturn(List.of(mockActivity));
+        
+        List<ActivityResponseDTO> result = activityService.getAllActivities(
+            null, "Flight", null, null, null, null, null
+        );
+        
+        assertNotNull(result);
+        verify(activityRepository, times(1)).findAll(any(Specification.class), any(Sort.class));
+    }
 
-    //     Exception e = assertThrows(SecurityException.class, () -> {
-    //         activityService.getAllActivities(true, null, null, null, null, null, null);
-    //     });
+    @Test
+    @DisplayName("GET All: Customer cannot view deleted activities")
+    void testGetAllActivities_CustomerCannotViewDeleted() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Customer");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn("CUSTOMER-123");
+        when(activityRepository.findAll(any(Specification.class), any(Sort.class)))
+            .thenReturn(Collections.emptyList());
+        
+        SecurityException exception = assertThrows(SecurityException.class, () -> {
+            activityService.getAllActivities(true, null, null, null, null, null, null);
+        });
+        
+        assertTrue(exception.getMessage().contains("tidak memiliki akses"));
+    }
 
-    //     // FIX: Sekarang ini akan mencapai SecurityException karena Customer tidak boleh lihat deleted activities.
-    //     assertEquals("Anda tidak memiliki akses untuk melihat activity yang sudah dihapus.", e.getMessage());
-    //     verify(activityRepository, never()).findAll(any(Specification.class), any(Sort.class));
-    // }
+    @Test
+    @DisplayName("GET All: Flight Airline can only see Flight type when viewing deleted")
+    void testGetAllActivities_FlightVendorDeletedFilter() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Flight Airline");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
+        when(activityRepository.findAll(any(Specification.class), any(Sort.class)))
+            .thenReturn(Collections.emptyList());
+        
+        List<ActivityResponseDTO> result = activityService.getAllActivities(
+            true, null, null, null, null, null, null
+        );
+        
+        assertNotNull(result);
+        verify(activityRepository, times(1)).findAll(any(Specification.class), any(Sort.class));
+    }
 
     // ==================== GET BY ID TESTS ====================
 
     @Test
     @DisplayName("GET By ID: Should retrieve active activity successfully")
     void testGetActivityById_Success() {
-        // Mock role agar lolos Security Check (jika ada di service, diasumsikan hanya Superadmin/Vendor)
-        doReturn("Tour Package Vendor").when(jwtAuthenticationHelper).getRole(any(Authentication.class)); // FIX
-        doReturn(Optional.of(mockActivity)).when(activityRepository).findById(TEST_ACTIVITY_ID);
+        when(activityRepository.findById(TEST_ACTIVITY_ID)).thenReturn(Optional.of(mockActivity));
         
         ActivityResponseDTO result = activityService.getActivityById(TEST_ACTIVITY_ID);
 
@@ -141,11 +179,9 @@ class ActivityServiceImplTest {
     }
 
     @Test
-    @DisplayName("GET By ID: Should throw NoSuchElementException if activity not found")
+    @DisplayName("GET By ID: Should throw NoSuchElementException if not found")
     void testGetActivityById_NotFound() {
-        // Mock role agar lolos Security Check
-        doReturn("Tour Package Vendor").when(jwtAuthenticationHelper).getRole(any(Authentication.class)); // FIX
-        doReturn(Optional.empty()).when(activityRepository).findById(TEST_ACTIVITY_ID);
+        when(activityRepository.findById(TEST_ACTIVITY_ID)).thenReturn(Optional.empty());
 
         assertThrows(NoSuchElementException.class, () -> {
             activityService.getActivityById(TEST_ACTIVITY_ID);
@@ -153,75 +189,53 @@ class ActivityServiceImplTest {
     }
 
     @Test
-    @DisplayName("GET By ID: Should throw NoSuchElementException if activity is soft deleted")
+    @DisplayName("GET By ID: Should throw exception if activity is deleted")
     void testGetActivityById_Deleted() {
-        // Mock role agar lolos Security Check
-        doReturn("Tour Package Vendor").when(jwtAuthenticationHelper).getRole(any(Authentication.class)); // FIX
         mockActivity.setIsDeleted(true);
-        doReturn(Optional.of(mockActivity)).when(activityRepository).findById(TEST_ACTIVITY_ID);
+        when(activityRepository.findById(TEST_ACTIVITY_ID)).thenReturn(Optional.of(mockActivity));
 
-        Exception e = assertThrows(NoSuchElementException.class, () -> {
+        NoSuchElementException exception = assertThrows(NoSuchElementException.class, () -> {
             activityService.getActivityById(TEST_ACTIVITY_ID);
         });
-        assertEquals("Activity has been deleted.", e.getMessage());
+        
+        assertEquals("Activity has been deleted.", exception.getMessage());
     }
-
 
     // ==================== CREATE TESTS ====================
 
-    // @Test
-    // @DisplayName("CREATE: Should succeed and save activity with generated ID")
-    // void testCreateActivity_Success() {
-    //     // Setup Security/Role untuk CREATE yang valid
-    //     doReturn("Tour Package Vendor").when(jwtAuthenticationHelper).getRole(any(Authentication.class)); // FIX
-    //     doReturn(TEST_USER_ID).when(jwtAuthenticationHelper).getUserId(any(Authentication.class)); // FIX
-        
-    //     // Mock findLastIdByPrefix untuk simulasi ID ACT-YYYYMMDD-001
-    //     doReturn(null).when(activityRepository).findLastIdByPrefix(anyString());
-        
-    //     // Mock save
-    //     doReturn(mockActivity).when(activityRepository).save(any(Activity.class));
-        
-    //     activityService.createActivity(validCreateRequest);
-
-    //     // Verifikasi ID di-generate dengan format yang benar (tergantung tanggal hari ini)
-    //     verify(activityRepository, times(1)).findLastIdByPrefix(startsWith("ACT-" + LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"))));
-        
-    //     // Verifikasi activity disimpan
-    //     ArgumentCaptor<Activity> activityCaptor = ArgumentCaptor.forClass(Activity.class);
-    //     verify(activityRepository, times(1)).save(activityCaptor.capture());
-        
-    //     Activity savedActivity = activityCaptor.getValue();
-    //     // FIX: user ID harus sesuai dengan yang di-mock
-    //     assertEquals(TEST_USER_ID, savedActivity.getUserId()); 
-    //     assertEquals(false, savedActivity.getIsDeleted());
-    // }
-
-    // @Test
-    // @DisplayName("CREATE Fail: Should throw SecurityException if Vendor role does not match Activity Type")
-    // void testCreateActivity_Fail_VendorTypeMismatch() {
-    //     // Setup role Accomodation Owner
-    //     doReturn("Accomodation Owner").when(jwtAuthenticationHelper).getRole(any(Authentication.class)); // FIX
-    //     doReturn(TEST_USER_ID).when(jwtAuthenticationHelper).getUserId(any(Authentication.class)); // FIX
-        
-    //     // Request tipe Flight (Mismatch)
-    //     validCreateRequest.setActivityType("Flight"); 
-
-    //     Exception e = assertThrows(SecurityException.class, () -> {
-    //         activityService.createActivity(validCreateRequest);
-    //     });
-        
-    //     // FIX: Sekarang ini akan mencapai SecurityException
-    //     assertEquals("Vendor Accommodation hanya dapat membuat activity bertipe Accommodation.", e.getMessage());
-    //     verify(activityRepository, never()).save(any(Activity.class));
-    // }
-    
     @Test
-    @DisplayName("CREATE Fail: Should throw IllegalArgumentException if End Date is before Start Date")
+    @DisplayName("CREATE Success: Tour Package Vendor can create any type")
+    void testCreateActivity_Success_TourPackageVendor() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Tour Package Vendor");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
+        when(activityRepository.findLastIdByPrefix(anyString())).thenReturn(null);
+        when(activityRepository.save(any(Activity.class))).thenReturn(mockActivity);
+        
+        ActivityResponseDTO result = activityService.createActivity(validCreateRequest);
+        
+        assertNotNull(result);
+        verify(activityRepository, times(1)).save(any(Activity.class));
+    }
+
+    @Test
+    @DisplayName("CREATE Success: Superadmin can create any type")
+    void testCreateActivity_Success_Superadmin() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Superadmin");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
+        when(activityRepository.findLastIdByPrefix(anyString())).thenReturn(null);
+        when(activityRepository.save(any(Activity.class))).thenReturn(mockActivity);
+        
+        ActivityResponseDTO result = activityService.createActivity(validCreateRequest);
+        
+        assertNotNull(result);
+        verify(activityRepository, times(1)).save(any(Activity.class));
+    }
+
+    @Test
+    @DisplayName("CREATE Fail: End date before start date")
     void testCreateActivity_Fail_DateMismatch() {
-        // Setup valid role
-        doReturn("Tour Package Vendor").when(jwtAuthenticationHelper).getRole(any(Authentication.class)); // FIX
-        doReturn(TEST_USER_ID).when(jwtAuthenticationHelper).getUserId(any(Authentication.class)); // FIX
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Tour Package Vendor");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
         
         validCreateRequest.setEndDate(SAFE_START.minusHours(1));
         
@@ -232,162 +246,290 @@ class ActivityServiceImplTest {
     }
     
     @Test
-    @DisplayName("CREATE Fail: Should throw IllegalArgumentException if Capacity is zero")
+    @DisplayName("CREATE Fail: Zero capacity")
     void testCreateActivity_Fail_ZeroCapacity() {
-        // Setup valid role
-        doReturn("Tour Package Vendor").when(jwtAuthenticationHelper).getRole(any(Authentication.class)); // FIX
-        doReturn(TEST_USER_ID).when(jwtAuthenticationHelper).getUserId(any(Authentication.class)); // FIX
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Tour Package Vendor");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
         
         validCreateRequest.setCapacity(0);
         
         assertThrows(IllegalArgumentException.class, () -> {
             activityService.createActivity(validCreateRequest);
         });
+        verify(activityRepository, never()).save(any(Activity.class));
+    }
+
+    @Test
+    @DisplayName("CREATE Fail: Negative price")
+    void testCreateActivity_Fail_NegativePrice() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Tour Package Vendor");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
+        
+        validCreateRequest.setPrice(-100L);
+        
+        assertThrows(IllegalArgumentException.class, () -> {
+            activityService.createActivity(validCreateRequest);
+        });
+        verify(activityRepository, never()).save(any(Activity.class));
+    }
+
+    @Test
+    @DisplayName("CREATE Fail: Start date in the past")
+    void testCreateActivity_Fail_PastDate() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Tour Package Vendor");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
+        
+        validCreateRequest.setStartDate(LocalDateTime.now().minusDays(1));
+        
+        assertThrows(IllegalArgumentException.class, () -> {
+            activityService.createActivity(validCreateRequest);
+        });
+        verify(activityRepository, never()).save(any(Activity.class));
     }
     
     @Test
-    @DisplayName("CREATE Fail: Should throw IllegalArgumentException if Accommodation location mismatch")
+    @DisplayName("CREATE Fail: Accommodation location mismatch")
     void testCreateActivity_Fail_AccommodationLocationMismatch() {
-        // Setup valid role
-        doReturn("Accomodation Owner").when(jwtAuthenticationHelper).getRole(any(Authentication.class)); // FIX
-        doReturn(TEST_USER_ID).when(jwtAuthenticationHelper).getUserId(any(Authentication.class)); // FIX
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Accomodation Owner");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
         
         validCreateRequest.setActivityType("Accommodation");
-        validCreateRequest.setStartLocation("A");
-        validCreateRequest.setEndLocation("B");
+        validCreateRequest.setStartLocation("Jakarta");
+        validCreateRequest.setEndLocation("Bali");
         
-        Exception e = assertThrows(IllegalArgumentException.class, () -> {
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () -> {
             activityService.createActivity(validCreateRequest);
         });
-        // FIX: Sekarang ini akan mencapai IllegalArgumentException
-        assertEquals("For Accommodation, Start Location and End Location must be the SAME.", e.getMessage());
+        
+        assertEquals("For Accommodation, Start Location and End Location must be the SAME.", 
+                     exception.getMessage());
         verify(activityRepository, never()).save(any(Activity.class));
     }
 
+    @Test
+    @DisplayName("CREATE Fail: Flight Vendor cannot create Accommodation")
+    void testCreateActivity_Fail_FlightVendorAccommodation() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Flight Airline");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
+        when(activityRepository.findLastIdByPrefix(anyString())).thenReturn(null);
+        
+        validCreateRequest.setActivityType("Accommodation");
+        validCreateRequest.setStartLocation("Jakarta");
+        validCreateRequest.setEndLocation("Jakarta");
+        
+        SecurityException exception = assertThrows(SecurityException.class, () -> {
+            activityService.createActivity(validCreateRequest);
+        });
+        
+        assertTrue(exception.getMessage().contains("Flight"));
+    }
+
+    @Test
+    @DisplayName("CREATE Fail: Accommodation Vendor cannot create Flight")
+    void testCreateActivity_Fail_AccommodationVendorFlight() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Accomodation Owner");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
+        when(activityRepository.findLastIdByPrefix(anyString())).thenReturn(null);
+        
+        validCreateRequest.setActivityType("Flight");
+        
+        SecurityException exception = assertThrows(SecurityException.class, () -> {
+            activityService.createActivity(validCreateRequest);
+        });
+        
+        assertTrue(exception.getMessage().contains("Accommodation"));
+    }
+
+    @Test
+    @DisplayName("CREATE Fail: Customer cannot create activity")
+    void testCreateActivity_Fail_Customer() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Customer");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn("CUSTOMER-123");
+        when(activityRepository.findLastIdByPrefix(anyString())).thenReturn(null);
+        
+        SecurityException exception = assertThrows(SecurityException.class, () -> {
+            activityService.createActivity(validCreateRequest);
+        });
+        
+        assertTrue(exception.getMessage().contains("Customer"));
+    }
 
     // ==================== UPDATE TESTS ====================
 
-    // @Test
-    // @DisplayName("UPDATE: Should successfully update details (Non-Type fields)")
-    // void testUpdateActivity_Success() {
-    //     // Setup valid role dan ownership
-    //     doReturn("Tour Package Vendor").when(jwtAuthenticationHelper).getRole(any(Authentication.class)); // FIX
-    //     doReturn(TEST_USER_ID).when(jwtAuthenticationHelper).getUserId(any(Authentication.class)); // FIX
+    @Test
+    @DisplayName("UPDATE Success: Owner can update their own activity")
+    void testUpdateActivity_Success() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Tour Package Vendor");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
         
-    //     doReturn(Optional.of(mockActivity)).when(activityRepository).findById(TEST_ACTIVITY_ID);
-    //     // Mock: Tidak ada order aktif
-    //     doReturn(false).when(orderedQuantityRepository).existsByActivityIdAndIsDeletedFalse(TEST_ACTIVITY_ID);
-
-    //     activityService.updateActivity(TEST_ACTIVITY_ID, validUpdateRequest);
-
-    //     // Verifikasi bahwa update terjadi dan disimpan
-    //     ArgumentCaptor<Activity> activityCaptor = ArgumentCaptor.forClass(Activity.class);
-    //     verify(activityRepository, times(1)).save(activityCaptor.capture());
+        // Set correct userId to pass ownership check
+        mockActivity.setUserId(TEST_USER_ID);
+        when(activityRepository.findById(TEST_ACTIVITY_ID)).thenReturn(Optional.of(mockActivity));
+        when(orderedQuantityRepository.existsByActivityIdAndIsDeletedFalse(TEST_ACTIVITY_ID))
+            .thenReturn(false);
+        when(activityRepository.save(any(Activity.class))).thenReturn(mockActivity);
         
-    //     Activity updatedActivity = activityCaptor.getValue();
-    //     assertEquals("Updated Activity", updatedActivity.getActivityName());
-    //     assertEquals(60, updatedActivity.getCapacity());
-    //     assertEquals(validUpdateRequest.getStartDate(), updatedActivity.getStartDate());
-    //     assertEquals("Flight", updatedActivity.getActivityType()); // Harus tetap sama (tidak di-update)
-    // }
+        ActivityResponseDTO result = activityService.updateActivity(TEST_ACTIVITY_ID, validUpdateRequest);
+        
+        assertNotNull(result);
+        verify(activityRepository, times(1)).save(any(Activity.class));
+    }
 
     @Test
-    @DisplayName("UPDATE Fail: Should throw SecurityException if Ownership check fails")
+    @DisplayName("UPDATE Fail: Ownership check fails")
     void testUpdateActivity_Fail_Ownership() {
-        // Setup valid role, tapi Activity dimiliki orang lain
-        doReturn("Tour Package Vendor").when(jwtAuthenticationHelper).getRole(any(Authentication.class)); // FIX
-        doReturn(TEST_USER_ID).when(jwtAuthenticationHelper).getUserId(any(Authentication.class)); // FIX
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Tour Package Vendor");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
         
         mockActivity.setUserId("DIFFERENT-USER-ID");
-        doReturn(Optional.of(mockActivity)).when(activityRepository).findById(TEST_ACTIVITY_ID);
+        when(activityRepository.findById(TEST_ACTIVITY_ID)).thenReturn(Optional.of(mockActivity));
 
-        Exception e = assertThrows(SecurityException.class, () -> {
+        SecurityException exception = assertThrows(SecurityException.class, () -> {
             activityService.updateActivity(TEST_ACTIVITY_ID, validUpdateRequest);
         });
 
-        // FIX: Sekarang ini akan mencapai SecurityException
-        assertEquals("Anda hanya dapat mengubah/menghapus activity yang Anda buat sendiri.", e.getMessage());
+        assertEquals("Anda hanya dapat mengubah/menghapus activity yang Anda buat sendiri.", 
+                     exception.getMessage());
         verify(activityRepository, never()).save(any(Activity.class));
     }
 
-    // @Test
-    // @DisplayName("UPDATE Fail: Should throw IllegalStateException if Activity has active orders")
-    // void testUpdateActivity_Fail_ActiveOrders() {
-    //     // Setup valid role dan ownership
-    //     doReturn("Tour Package Vendor").when(jwtAuthenticationHelper).getRole(any(Authentication.class)); // FIX
-    //     doReturn(TEST_USER_ID).when(jwtAuthenticationHelper).getUserId(any(Authentication.class)); // FIX
+    @Test
+    @DisplayName("UPDATE Fail: Activity is deleted")
+    void testUpdateActivity_Fail_Deleted() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Tour Package Vendor");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
         
-    //     doReturn(Optional.of(mockActivity)).when(activityRepository).findById(TEST_ACTIVITY_ID);
-    //     // Mock: Ada order aktif
-    //     doReturn(true).when(orderedQuantityRepository).existsByActivityIdAndIsDeletedFalse(TEST_ACTIVITY_ID);
+        mockActivity.setIsDeleted(true);
+        when(activityRepository.findById(TEST_ACTIVITY_ID)).thenReturn(Optional.of(mockActivity));
 
-    //     Exception e = assertThrows(IllegalStateException.class, () -> {
-    //         activityService.updateActivity(TEST_ACTIVITY_ID, validUpdateRequest);
-    //     });
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () -> {
+            activityService.updateActivity(TEST_ACTIVITY_ID, validUpdateRequest);
+        });
+        
+        assertTrue(exception.getMessage().contains("deleted"));
+    }
 
-    //     // FIX: Sekarang ini akan mencapai IllegalStateException
-    //     assertEquals("Cannot update activity because it is already booked/ordered.", e.getMessage());
-    //     verify(activityRepository, never()).save(any(Activity.class));
-    // }
+    @Test
+    @DisplayName("UPDATE Fail: Activity already has orders")
+    void testUpdateActivity_Fail_HasOrders() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Tour Package Vendor");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
+        
+        // Set correct userId to pass ownership check
+        mockActivity.setUserId(TEST_USER_ID);
+        when(activityRepository.findById(TEST_ACTIVITY_ID)).thenReturn(Optional.of(mockActivity));
+        when(orderedQuantityRepository.existsByActivityIdAndIsDeletedFalse(TEST_ACTIVITY_ID))
+            .thenReturn(true);
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () -> {
+            activityService.updateActivity(TEST_ACTIVITY_ID, validUpdateRequest);
+        });
+        
+        assertTrue(exception.getMessage().contains("booked"));
+        verify(activityRepository, never()).save(any(Activity.class));
+    }
+
+    @Test
+    @DisplayName("UPDATE Fail: Invalid date range")
+    void testUpdateActivity_Fail_InvalidDateRange() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Tour Package Vendor");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
+        
+        // Set correct userId to pass ownership check
+        mockActivity.setUserId(TEST_USER_ID);
+        when(activityRepository.findById(TEST_ACTIVITY_ID)).thenReturn(Optional.of(mockActivity));
+        when(orderedQuantityRepository.existsByActivityIdAndIsDeletedFalse(TEST_ACTIVITY_ID))
+            .thenReturn(false);
+        
+        validUpdateRequest.setEndDate(SAFE_START.minusHours(1));
+
+        assertThrows(IllegalArgumentException.class, () -> {
+            activityService.updateActivity(TEST_ACTIVITY_ID, validUpdateRequest);
+        });
+    }
 
     // ==================== DELETE TESTS ====================
 
-    // @Test
-    // @DisplayName("DELETE: Should successfully soft delete activity")
-    // void testDeleteActivity_Success() {
-    //     // Setup valid role dan ownership
-    //     doReturn("Tour Package Vendor").when(jwtAuthenticationHelper).getRole(any(Authentication.class)); // FIX
-    //     doReturn(TEST_USER_ID).when(jwtAuthenticationHelper).getUserId(any(Authentication.class)); // FIX
+    @Test
+    @DisplayName("DELETE Success: Owner can delete their own activity")
+    void testDeleteActivity_Success() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Tour Package Vendor");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
         
-    //     doReturn(Optional.of(mockActivity)).when(activityRepository).findById(TEST_ACTIVITY_ID);
-    //     // Mock: Tidak ada order unfulfilled
-    //     doReturn(false).when(orderedQuantityRepository).existsByActivityIdAndUnfulfilledPlan(TEST_ACTIVITY_ID);
-
-    //     activityService.deleteActivity(TEST_ACTIVITY_ID);
-
-    //     // Verifikasi soft delete
-    //     ArgumentCaptor<Activity> activityCaptor = ArgumentCaptor.forClass(Activity.class);
-    //     verify(activityRepository, times(1)).save(activityCaptor.capture());
+        // Set correct userId to pass ownership check
+        mockActivity.setUserId(TEST_USER_ID);
+        when(activityRepository.findById(TEST_ACTIVITY_ID)).thenReturn(Optional.of(mockActivity));
+        when(orderedQuantityRepository.existsByActivityIdAndUnfulfilledPlan(TEST_ACTIVITY_ID))
+            .thenReturn(false);
         
-    //     assertTrue(activityCaptor.getValue().getIsDeleted());
-    // }
+        activityService.deleteActivity(TEST_ACTIVITY_ID);
+        
+        ArgumentCaptor<Activity> captor = ArgumentCaptor.forClass(Activity.class);
+        verify(activityRepository, times(1)).save(captor.capture());
+        assertTrue(captor.getValue().getIsDeleted());
+    }
 
     @Test
-    @DisplayName("DELETE Fail: Should throw SecurityException if Ownership check fails")
+    @DisplayName("DELETE Fail: Ownership check fails")
     void testDeleteActivity_Fail_Ownership() {
-        // Setup valid role, tapi Activity dimiliki orang lain
-        doReturn("Tour Package Vendor").when(jwtAuthenticationHelper).getRole(any(Authentication.class)); // FIX
-        doReturn(TEST_USER_ID).when(jwtAuthenticationHelper).getUserId(any(Authentication.class)); // FIX
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Tour Package Vendor");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
         
         mockActivity.setUserId("DIFFERENT-USER-ID");
-        doReturn(Optional.of(mockActivity)).when(activityRepository).findById(TEST_ACTIVITY_ID);
+        when(activityRepository.findById(TEST_ACTIVITY_ID)).thenReturn(Optional.of(mockActivity));
 
-        Exception e = assertThrows(SecurityException.class, () -> {
+        SecurityException exception = assertThrows(SecurityException.class, () -> {
             activityService.deleteActivity(TEST_ACTIVITY_ID);
         });
 
-        // FIX: Sekarang ini akan mencapai SecurityException
-        assertEquals("Anda hanya dapat mengubah/menghapus activity yang Anda buat sendiri.", e.getMessage());
+        assertEquals("Anda hanya dapat mengubah/menghapus activity yang Anda buat sendiri.", 
+                     exception.getMessage());
         verify(activityRepository, never()).save(any(Activity.class));
     }
 
-    // @Test
-    // @DisplayName("DELETE Fail: Should throw IllegalStateException if Activity has unfulfilled orders")
-    // void testDeleteActivity_Fail_UnfulfilledOrders() {
-    //     // Setup valid role dan ownership
-    //     doReturn("Tour Package Vendor").when(jwtAuthenticationHelper).getRole(any(Authentication.class)); // FIX
-    //     doReturn(TEST_USER_ID).when(jwtAuthenticationHelper).getUserId(any(Authentication.class)); // FIX
+    @Test
+    @DisplayName("DELETE Fail: Activity already deleted")
+    void testDeleteActivity_Fail_AlreadyDeleted() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Tour Package Vendor");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
         
-    //     doReturn(Optional.of(mockActivity)).when(activityRepository).findById(TEST_ACTIVITY_ID);
-    //     // Mock: Ada order yang belum fulfilled
-    //     doReturn(true).when(orderedQuantityRepository).existsByActivityIdAndUnfulfilledPlan(TEST_ACTIVITY_ID);
+        mockActivity.setIsDeleted(true);
+        when(activityRepository.findById(TEST_ACTIVITY_ID)).thenReturn(Optional.of(mockActivity));
 
-    //     Exception e = assertThrows(IllegalStateException.class, () -> {
-    //         activityService.deleteActivity(TEST_ACTIVITY_ID);
-    //     });
+        NoSuchElementException exception = assertThrows(NoSuchElementException.class, () -> {
+            activityService.deleteActivity(TEST_ACTIVITY_ID);
+        });
+        
+        assertTrue(exception.getMessage().contains("already deleted"));
+    }
 
-    //     // FIX: Sekarang ini akan mencapai IllegalStateException
-    //     assertEquals("Cannot delete activity. It is linked to active (unfulfilled) orders.", e.getMessage());
-    //     verify(activityRepository, never()).save(any(Activity.class));
-    // }
+    @Test
+    @DisplayName("DELETE Fail: Has unfulfilled orders")
+    void testDeleteActivity_Fail_HasUnfulfilledOrders() {
+        when(jwtAuthenticationHelper.getRole(any(Authentication.class))).thenReturn("Tour Package Vendor");
+        when(jwtAuthenticationHelper.getUserId(any(Authentication.class))).thenReturn(TEST_USER_ID);
+        
+        // Set correct userId to pass ownership check
+        mockActivity.setUserId(TEST_USER_ID);
+        when(activityRepository.findById(TEST_ACTIVITY_ID)).thenReturn(Optional.of(mockActivity));
+        when(orderedQuantityRepository.existsByActivityIdAndUnfulfilledPlan(TEST_ACTIVITY_ID))
+            .thenReturn(true);
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () -> {
+            activityService.deleteActivity(TEST_ACTIVITY_ID);
+        });
+        
+        assertTrue(exception.getMessage().contains("unfulfilled"));
+        verify(activityRepository, never()).save(any(Activity.class));
+    }
+
+    @Test
+    @DisplayName("DELETE Fail: Activity not found")
+    void testDeleteActivity_Fail_NotFound() {
+        when(activityRepository.findById(TEST_ACTIVITY_ID)).thenReturn(Optional.empty());
+
+        assertThrows(NoSuchElementException.class, () -> {
+            activityService.deleteActivity(TEST_ACTIVITY_ID);
+        });
+    }
 }
